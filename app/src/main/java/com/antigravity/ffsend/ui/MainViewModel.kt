@@ -43,8 +43,14 @@ enum class MainTab {
 sealed class UploadUiState {
     object Idle : UploadUiState()
     object Preparing : UploadUiState()
-    data class Uploading(val fileName: String, val sentBytes: Long, val totalBytes: Long) : UploadUiState()
-    data class Success(val entry: UploadHistoryEntity) : UploadUiState()
+    data class Uploading(
+        val fileName: String,
+        val currentIndex: Int,
+        val totalFiles: Int,
+        val sentBytes: Long,
+        val totalBytes: Long
+    ) : UploadUiState()
+    data class Success(val entries: List<UploadHistoryEntity>) : UploadUiState()
     data class Error(val message: String) : UploadUiState()
 }
 
@@ -239,97 +245,136 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             _uploadState.value = UploadUiState.Preparing
-            var prepared = runCatching {
-                withContext(Dispatchers.IO) {
-                    FileUtils.prepareUploadSource(
-                        context = app,
-                        uris = currentFiles.map { it.uri },
-                        customName = customName,
-                        forceZipArchive = forceZipArchive
-                    )
-                }
-            }.getOrElse { err ->
-                _uploadState.value = UploadUiState.Error("Błąd przygotowania pliku: ${err.message}")
-                return@launch
+            val apiVer = if (instance.apiVersion == "V2") SendApiVersion.V2 else SendApiVersion.V3
+
+            // Upload either as one ZIP archive or each file individually
+            val uploadUnits: List<List<ResolvedUriInfo>> = if (forceZipArchive || currentFiles.size == 1) {
+                listOf(currentFiles)
+            } else {
+                currentFiles.map { listOf(it) }
             }
 
-            try {
-                if (prepared.sizeBytes > instance.maxFileSizeBytes) {
-                    _uploadState.value = UploadUiState.Error(
-                        "Plik (${FormatUtils.formatBytes(prepared.sizeBytes)}) przekracza limit instancji (${FormatUtils.formatBytes(instance.maxFileSizeBytes)})"
-                    )
+            val uploadedEntries = mutableListOf<UploadHistoryEntity>()
+            val totalUnits = uploadUnits.size
+
+            for ((index, unitFiles) in uploadUnits.withIndex()) {
+                val prepared = runCatching {
+                    withContext(Dispatchers.IO) {
+                        FileUtils.prepareUploadSource(
+                            context = app,
+                            uris = unitFiles.map { it.uri },
+                            customName = if (totalUnits == 1) customName else null,
+                            forceZipArchive = forceZipArchive
+                        )
+                    }
+                }.getOrElse { err ->
+                    val prefix = if (uploadedEntries.isNotEmpty()) "Wysłano ${uploadedEntries.size}/$totalUnits. " else ""
+                    _uploadState.value = UploadUiState.Error("${prefix}Błąd przygotowania pliku: ${err.message}")
                     return@launch
                 }
 
-                val apiVer = if (instance.apiVersion == "V2") SendApiVersion.V2 else SendApiVersion.V3
-                _uploadState.value = UploadUiState.Uploading(prepared.displayName, 0L, prepared.sizeBytes)
-
-                val uploadResult = apiClient.upload(
-                    hostUrl = instance.url,
-                    apiVersion = apiVer,
-                    fileName = prepared.displayName,
-                    mimeType = prepared.mimeType,
-                    plainSize = prepared.sizeBytes,
-                    manifestFiles = prepared.manifestFiles,
-                    expirySeconds = expirySeconds,
-                    downloadLimit = downloadLimit,
-                    password = password?.takeIf { it.isNotEmpty() },
-                    basicAuth = instance.basicAuth,
-                    inputStreamProvider = prepared.openInputStream,
-                    onProgress = { sent, total ->
-                        _uploadState.value = UploadUiState.Uploading(prepared.displayName, sent, total)
-                    }
-                )
-
-                val entry = UploadHistoryEntity(
-                    fileId = uploadResult.fileId,
-                    hostUrl = uploadResult.hostUrl,
-                    shareUrl = uploadResult.shareUrl,
-                    ownerToken = uploadResult.ownerToken,
-                    secretEncoded = uploadResult.secretEncoded,
-                    fileName = uploadResult.fileName,
-                    fileSize = uploadResult.fileSize,
-                    mimeType = uploadResult.mimeType,
-                    password = uploadResult.password,
-                    downloadLimit = uploadResult.downloadLimit,
-                    downloadCount = 0,
-                    expirySeconds = uploadResult.expirySeconds,
-                    uploadedAtMillis = uploadResult.uploadedAtMillis,
-                    expiresAtMillis = uploadResult.expiresAtMillis,
-                    apiVersion = uploadResult.apiVersion.name,
-                    sourceUri = if (currentFiles.size == 1) currentFiles.first().uri.toString() else null
-                )
-
-                val savedId = if (!prefs.incognitoMode) {
-                    withContext(Dispatchers.IO) { historyDao.insert(entry) }
-                } else 0L
-
-                val finalEntry = entry.copy(localId = savedId)
-                _uploadState.value = UploadUiState.Success(finalEntry)
-                _selectedFiles.value = emptyList()
-
-                when (prefs.autoCopyMode) {
-                    AutoCopyMode.LINK_AND_PASSWORD -> {
-                        copyTextToClipboard(
-                            "FFSend Link",
-                            FormatUtils.formatShareText(finalEntry.shareUrl, finalEntry.password, null),
-                            silent = true
+                try {
+                    if (prepared.sizeBytes > instance.maxFileSizeBytes) {
+                        val prefix = if (uploadedEntries.isNotEmpty()) "Wysłano ${uploadedEntries.size}/$totalUnits. " else ""
+                        _uploadState.value = UploadUiState.Error(
+                            "${prefix}Plik ${prepared.displayName} (${FormatUtils.formatBytes(prepared.sizeBytes)}) przekracza limit instancji (${FormatUtils.formatBytes(instance.maxFileSizeBytes)})"
                         )
-                        emitToast(
-                            if (finalEntry.password.isNullOrEmpty()) "Wysłano! Link skopiowany do schowka"
-                            else "Wysłano! Link i hasło skopiowane do schowka"
-                        )
+                        return@launch
                     }
-                    AutoCopyMode.LINK_ONLY -> {
-                        copyTextToClipboard("FFSend Link", finalEntry.shareUrl, silent = true)
-                        emitToast("Wysłano! Link skopiowany do schowka")
-                    }
-                    AutoCopyMode.NONE -> emitToast("Plik został wysłany pomyślnie")
+
+                    _uploadState.value = UploadUiState.Uploading(
+                        fileName = prepared.displayName,
+                        currentIndex = index + 1,
+                        totalFiles = totalUnits,
+                        sentBytes = 0L,
+                        totalBytes = prepared.sizeBytes
+                    )
+
+                    val uploadResult = apiClient.upload(
+                        hostUrl = instance.url,
+                        apiVersion = apiVer,
+                        fileName = prepared.displayName,
+                        mimeType = prepared.mimeType,
+                        plainSize = prepared.sizeBytes,
+                        manifestFiles = prepared.manifestFiles,
+                        expirySeconds = expirySeconds,
+                        downloadLimit = downloadLimit,
+                        password = password?.takeIf { it.isNotEmpty() },
+                        basicAuth = instance.basicAuth,
+                        inputStreamProvider = prepared.openInputStream,
+                        onProgress = { sent, total ->
+                            _uploadState.value = UploadUiState.Uploading(
+                                fileName = prepared.displayName,
+                                currentIndex = index + 1,
+                                totalFiles = totalUnits,
+                                sentBytes = sent,
+                                totalBytes = total
+                            )
+                        }
+                    )
+
+                    val entry = UploadHistoryEntity(
+                        fileId = uploadResult.fileId,
+                        hostUrl = uploadResult.hostUrl,
+                        shareUrl = uploadResult.shareUrl,
+                        ownerToken = uploadResult.ownerToken,
+                        secretEncoded = uploadResult.secretEncoded,
+                        fileName = uploadResult.fileName,
+                        fileSize = uploadResult.fileSize,
+                        mimeType = uploadResult.mimeType,
+                        password = uploadResult.password,
+                        downloadLimit = uploadResult.downloadLimit,
+                        downloadCount = 0,
+                        expirySeconds = uploadResult.expirySeconds,
+                        uploadedAtMillis = uploadResult.uploadedAtMillis,
+                        expiresAtMillis = uploadResult.expiresAtMillis,
+                        apiVersion = uploadResult.apiVersion.name,
+                        sourceUri = if (unitFiles.size == 1) unitFiles.first().uri.toString() else null
+                    )
+
+                    val savedId = if (!prefs.incognitoMode) {
+                        withContext(Dispatchers.IO) { historyDao.insert(entry) }
+                    } else 0L
+
+                    uploadedEntries.add(entry.copy(localId = savedId))
+                } catch (e: Exception) {
+                    val prefix = if (uploadedEntries.isNotEmpty()) "Wysłano ${uploadedEntries.size}/$totalUnits. " else ""
+                    _uploadState.value = UploadUiState.Error("${prefix}Błąd wysyłania ${prepared.displayName}: ${e.message ?: "nieznany błąd"}")
+                    return@launch
+                } finally {
+                    prepared.cleanup()
                 }
-            } catch (e: Exception) {
-                _uploadState.value = UploadUiState.Error(e.message ?: "Błąd wysyłania pliku")
-            } finally {
-                prepared.cleanup()
+            }
+
+            _uploadState.value = UploadUiState.Success(uploadedEntries)
+            _selectedFiles.value = emptyList()
+
+            when (prefs.autoCopyMode) {
+                AutoCopyMode.LINK_AND_PASSWORD -> {
+                    val clip = if (uploadedEntries.size == 1) {
+                        val single = uploadedEntries.first()
+                        FormatUtils.formatShareText(single.shareUrl, single.password, null)
+                    } else {
+                        uploadedEntries.joinToString("\n\n") {
+                            FormatUtils.formatShareText(it.shareUrl, it.password, it.fileName)
+                        }
+                    }
+                    copyTextToClipboard("FFSend Link", clip, silent = true)
+                    val hasPwd = uploadedEntries.any { !it.password.isNullOrEmpty() }
+                    emitToast(
+                        if (hasPwd) "Wysłano (${uploadedEntries.size})! Linki i hasła skopiowane do schowka"
+                        else "Wysłano (${uploadedEntries.size})! Linki skopiowane do schowka"
+                    )
+                }
+                AutoCopyMode.LINK_ONLY -> {
+                    copyTextToClipboard(
+                        "FFSend Link",
+                        uploadedEntries.joinToString("\n") { it.shareUrl },
+                        silent = true
+                    )
+                    emitToast("Wysłano (${uploadedEntries.size})! Linki skopiowane do schowka")
+                }
+                AutoCopyMode.NONE -> emitToast("Wysłano plików: ${uploadedEntries.size}")
             }
         }
     }
