@@ -1,0 +1,723 @@
+package com.antigravity.ffsend.ui
+
+import android.app.Application
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.antigravity.ffsend.FFSendApp
+import com.antigravity.ffsend.api.InstanceProbeResult
+import com.antigravity.ffsend.api.RemoteInspectResult
+import com.antigravity.ffsend.api.SendApiClient
+import com.antigravity.ffsend.api.SendApiVersion
+import com.antigravity.ffsend.api.SendUrlParser
+import com.antigravity.ffsend.data.local.AutoCopyMode
+import com.antigravity.ffsend.data.local.PrefsManager
+import com.antigravity.ffsend.data.local.PublicInstancesSeed
+import com.antigravity.ffsend.data.local.SendInstanceEntity
+import com.antigravity.ffsend.data.local.UploadHistoryEntity
+import com.antigravity.ffsend.util.FileUtils
+import com.antigravity.ffsend.util.FormatUtils
+import com.antigravity.ffsend.util.ResolvedUriInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class MainTab {
+    UPLOAD, HISTORY, DOWNLOAD, INSTANCES
+}
+
+sealed class UploadUiState {
+    object Idle : UploadUiState()
+    object Preparing : UploadUiState()
+    data class Uploading(val fileName: String, val sentBytes: Long, val totalBytes: Long) : UploadUiState()
+    data class Success(val entry: UploadHistoryEntity) : UploadUiState()
+    data class Error(val message: String) : UploadUiState()
+}
+
+sealed class DownloadUiState {
+    object Idle : DownloadUiState()
+    object Inspecting : DownloadUiState()
+    data class Inspected(val info: RemoteInspectResult) : DownloadUiState()
+    data class Downloading(val fileName: String, val receivedBytes: Long, val totalBytes: Long) : DownloadUiState()
+    data class Completed(val fileName: String, val savedPath: String, val savedUri: Uri?, val mimeType: String) : DownloadUiState()
+    data class Error(val message: String, val needsPassword: Boolean = false) : DownloadUiState()
+}
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as FFSendApp
+    private val instanceDao = app.database.instanceDao()
+    private val historyDao = app.database.historyDao()
+    private val prefs = PrefsManager(application)
+    private val apiClient = SendApiClient()
+
+    val instances: StateFlow<List<SendInstanceEntity>> = instanceDao.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), PublicInstancesSeed.instances)
+
+    val history: StateFlow<List<UploadHistoryEntity>> = historyDao.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _currentTab = MutableStateFlow(MainTab.UPLOAD)
+    val currentTab: StateFlow<MainTab> = _currentTab.asStateFlow()
+
+    private val _selectedHostUrl = MutableStateFlow(prefs.defaultHostUrl)
+    val selectedHostUrl: StateFlow<String> = _selectedHostUrl.asStateFlow()
+
+    private val _defaultHostUrl = MutableStateFlow(prefs.defaultHostUrl)
+    val defaultHostUrl: StateFlow<String> = _defaultHostUrl.asStateFlow()
+
+    private val _autoCopyMode = MutableStateFlow(prefs.autoCopyMode)
+    val autoCopyMode: StateFlow<AutoCopyMode> = _autoCopyMode.asStateFlow()
+
+    private val _incognitoMode = MutableStateFlow(prefs.incognitoMode)
+    val incognitoMode: StateFlow<Boolean> = _incognitoMode.asStateFlow()
+
+    private val _selectedFiles = MutableStateFlow<List<ResolvedUriInfo>>(emptyList())
+    val selectedFiles: StateFlow<List<ResolvedUriInfo>> = _selectedFiles.asStateFlow()
+
+    private val _uploadState = MutableStateFlow<UploadUiState>(UploadUiState.Idle)
+    val uploadState: StateFlow<UploadUiState> = _uploadState.asStateFlow()
+
+    private val _downloadUrlInput = MutableStateFlow("")
+    val downloadUrlInput: StateFlow<String> = _downloadUrlInput.asStateFlow()
+
+    private val _downloadPasswordInput = MutableStateFlow("")
+    val downloadPasswordInput: StateFlow<String> = _downloadPasswordInput.asStateFlow()
+
+    private val _downloadState = MutableStateFlow<DownloadUiState>(DownloadUiState.Idle)
+    val downloadState: StateFlow<DownloadUiState> = _downloadState.asStateFlow()
+
+    private val _isProbingAll = MutableStateFlow(false)
+    val isProbingAll: StateFlow<Boolean> = _isProbingAll.asStateFlow()
+
+    private val _probingHostUrl = MutableStateFlow<String?>(null)
+    val probingHostUrl: StateFlow<String?> = _probingHostUrl.asStateFlow()
+
+    private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val toastEvents = _toastEvents.asSharedFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            instanceDao.insertAllIgnore(PublicInstancesSeed.instances)
+        }
+    }
+
+    fun selectTab(tab: MainTab) {
+        _currentTab.value = tab
+    }
+
+    fun selectUploadHost(url: String) {
+        _selectedHostUrl.value = url
+    }
+
+    fun setDefaultHost(url: String) {
+        prefs.defaultHostUrl = url
+        _defaultHostUrl.value = url
+        _selectedHostUrl.value = url
+        emitToast("Ustawiono domyślną instancję: ${url.removePrefix("https://")}")
+    }
+
+    fun setAutoCopyMode(mode: AutoCopyMode) {
+        prefs.autoCopyMode = mode
+        _autoCopyMode.value = mode
+    }
+
+    fun setIncognitoMode(enabled: Boolean) {
+        prefs.incognitoMode = enabled
+        _incognitoMode.value = enabled
+    }
+
+    fun handleIncomingIntent(intent: Intent?) {
+        if (intent == null) return
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val uri = extractStreamUri(intent)
+                val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
+                if (uri != null) {
+                    setSelectedUris(listOf(uri))
+                    _currentTab.value = MainTab.UPLOAD
+                } else if (!sharedText.isNullOrBlank() && sharedText.contains("/download/")) {
+                    _downloadUrlInput.value = sharedText.trim()
+                    _currentTab.value = MainTab.DOWNLOAD
+                    inspectDownloadLink()
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val uris = extractStreamUris(intent)
+                if (uris.isNotEmpty()) {
+                    setSelectedUris(uris)
+                    _currentTab.value = MainTab.UPLOAD
+                }
+            }
+            Intent.ACTION_VIEW -> {
+                val dataStr = intent.dataString
+                if (!dataStr.isNullOrBlank() && dataStr.contains("/download/")) {
+                    _downloadUrlInput.value = dataStr
+                    _currentTab.value = MainTab.DOWNLOAD
+                    inspectDownloadLink()
+                }
+            }
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractStreamUri(intent: Intent): Uri? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+        } else {
+            intent.getParcelableExtra(Intent.EXTRA_STREAM)
+        }
+    }
+
+    @Suppress("DEPRECATION")
+    private fun extractStreamUris(intent: Intent): List<Uri> {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java) ?: emptyList()
+        } else {
+            intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM) ?: emptyList()
+        }
+    }
+
+    fun setSelectedUris(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            val resolved = withContext(Dispatchers.IO) {
+                uris.map { uri ->
+                    runCatching {
+                        app.contentResolver.takePersistableUriPermission(
+                            uri,
+                            Intent.FLAG_GRANT_READ_URI_PERMISSION
+                        )
+                    }
+                    FileUtils.inspectUri(app, uri)
+                }
+            }
+            _selectedFiles.value = resolved
+            _uploadState.value = UploadUiState.Idle
+        }
+    }
+
+    fun removeSelectedFile(uri: Uri) {
+        _selectedFiles.value = _selectedFiles.value.filterNot { it.uri == uri }
+    }
+
+    fun clearSelectedFiles() {
+        _selectedFiles.value = emptyList()
+        _uploadState.value = UploadUiState.Idle
+    }
+
+    fun resetUploadState() {
+        _uploadState.value = UploadUiState.Idle
+    }
+
+    fun startUpload(
+        instance: SendInstanceEntity,
+        expirySeconds: Long,
+        downloadLimit: Int,
+        password: String?,
+        customName: String?,
+        forceZipArchive: Boolean
+    ) {
+        val currentFiles = _selectedFiles.value
+        if (currentFiles.isEmpty()) {
+            emitToast("Najpierw wybierz plik do wysłania")
+            return
+        }
+
+        viewModelScope.launch {
+            _uploadState.value = UploadUiState.Preparing
+            var prepared = runCatching {
+                withContext(Dispatchers.IO) {
+                    FileUtils.prepareUploadSource(
+                        context = app,
+                        uris = currentFiles.map { it.uri },
+                        customName = customName,
+                        forceZipArchive = forceZipArchive
+                    )
+                }
+            }.getOrElse { err ->
+                _uploadState.value = UploadUiState.Error("Błąd przygotowania pliku: ${err.message}")
+                return@launch
+            }
+
+            try {
+                if (prepared.sizeBytes > instance.maxFileSizeBytes) {
+                    _uploadState.value = UploadUiState.Error(
+                        "Plik (${FormatUtils.formatBytes(prepared.sizeBytes)}) przekracza limit instancji (${FormatUtils.formatBytes(instance.maxFileSizeBytes)})"
+                    )
+                    return@launch
+                }
+
+                val apiVer = if (instance.apiVersion == "V2") SendApiVersion.V2 else SendApiVersion.V3
+                _uploadState.value = UploadUiState.Uploading(prepared.displayName, 0L, prepared.sizeBytes)
+
+                val uploadResult = apiClient.upload(
+                    hostUrl = instance.url,
+                    apiVersion = apiVer,
+                    fileName = prepared.displayName,
+                    mimeType = prepared.mimeType,
+                    plainSize = prepared.sizeBytes,
+                    manifestFiles = prepared.manifestFiles,
+                    expirySeconds = expirySeconds,
+                    downloadLimit = downloadLimit,
+                    password = password?.takeIf { it.isNotEmpty() },
+                    basicAuth = instance.basicAuth,
+                    inputStreamProvider = prepared.openInputStream,
+                    onProgress = { sent, total ->
+                        _uploadState.value = UploadUiState.Uploading(prepared.displayName, sent, total)
+                    }
+                )
+
+                val entry = UploadHistoryEntity(
+                    fileId = uploadResult.fileId,
+                    hostUrl = uploadResult.hostUrl,
+                    shareUrl = uploadResult.shareUrl,
+                    ownerToken = uploadResult.ownerToken,
+                    secretEncoded = uploadResult.secretEncoded,
+                    fileName = uploadResult.fileName,
+                    fileSize = uploadResult.fileSize,
+                    mimeType = uploadResult.mimeType,
+                    password = uploadResult.password,
+                    downloadLimit = uploadResult.downloadLimit,
+                    downloadCount = 0,
+                    expirySeconds = uploadResult.expirySeconds,
+                    uploadedAtMillis = uploadResult.uploadedAtMillis,
+                    expiresAtMillis = uploadResult.expiresAtMillis,
+                    apiVersion = uploadResult.apiVersion.name,
+                    sourceUri = if (currentFiles.size == 1) currentFiles.first().uri.toString() else null
+                )
+
+                val savedId = if (!prefs.incognitoMode) {
+                    withContext(Dispatchers.IO) { historyDao.insert(entry) }
+                } else 0L
+
+                val finalEntry = entry.copy(localId = savedId)
+                _uploadState.value = UploadUiState.Success(finalEntry)
+                _selectedFiles.value = emptyList()
+
+                when (prefs.autoCopyMode) {
+                    AutoCopyMode.LINK_AND_PASSWORD -> {
+                        copyTextToClipboard(
+                            "FFSend Link",
+                            FormatUtils.formatShareText(finalEntry.shareUrl, finalEntry.password, null),
+                            silent = true
+                        )
+                        emitToast(
+                            if (finalEntry.password.isNullOrEmpty()) "Wysłano! Link skopiowany do schowka"
+                            else "Wysłano! Link i hasło skopiowane do schowka"
+                        )
+                    }
+                    AutoCopyMode.LINK_ONLY -> {
+                        copyTextToClipboard("FFSend Link", finalEntry.shareUrl, silent = true)
+                        emitToast("Wysłano! Link skopiowany do schowka")
+                    }
+                    AutoCopyMode.NONE -> emitToast("Plik został wysłany pomyślnie")
+                }
+            } catch (e: Exception) {
+                _uploadState.value = UploadUiState.Error(e.message ?: "Błąd wysyłania pliku")
+            } finally {
+                prepared.cleanup()
+            }
+        }
+    }
+
+    fun refreshRemoteStatus(item: UploadHistoryEntity) {
+        viewModelScope.launch {
+            try {
+                val instance = withContext(Dispatchers.IO) { instanceDao.getByUrl(item.hostUrl) }
+                val info = apiClient.info(item.hostUrl, item.fileId, item.ownerToken, instance?.basicAuth)
+                val now = System.currentTimeMillis()
+                withContext(Dispatchers.IO) {
+                    historyDao.updateRemoteStatus(
+                        localId = item.localId,
+                        dLimit = info.dlimit,
+                        dCount = info.dtotal,
+                        expiresAt = now + info.ttl,
+                        expired = info.ttl <= 0 || info.dtotal >= info.dlimit,
+                        syncedAt = now
+                    )
+                }
+                emitToast("Odświeżono: pobrania ${info.dtotal}/${info.dlimit}, pozostało ${FormatUtils.formatDurationSeconds(info.ttl / 1000L)}")
+            } catch (e: Exception) {
+                val now = System.currentTimeMillis()
+                if (e.message?.contains("wygasł", ignoreCase = true) == true) {
+                    withContext(Dispatchers.IO) { historyDao.markExpired(item.localId, now) }
+                    emitToast("Plik wygasł lub został już usunięty z serwera")
+                } else {
+                    emitToast("Nie udało się odświeżyć: ${e.message}")
+                }
+            }
+        }
+    }
+
+    fun updateRemotePassword(item: UploadHistoryEntity, newPassword: String) {
+        viewModelScope.launch {
+            try {
+                val instance = withContext(Dispatchers.IO) { instanceDao.getByUrl(item.hostUrl) }
+                apiClient.setPassword(
+                    hostUrl = item.hostUrl,
+                    fileId = item.fileId,
+                    ownerToken = item.ownerToken,
+                    shareUrl = item.shareUrl,
+                    newPassword = newPassword,
+                    basicAuth = instance?.basicAuth
+                )
+                withContext(Dispatchers.IO) {
+                    historyDao.updatePassword(item.localId, newPassword.takeIf { it.isNotEmpty() })
+                }
+                emitToast(
+                    if (newPassword.isEmpty()) "Usunięto ochronę hasłem"
+                    else "Zaktualizowano hasło na serwerze i w schowku aplikacji"
+                )
+            } catch (e: Exception) {
+                emitToast("Błąd zmiany hasła: ${e.message}")
+            }
+        }
+    }
+
+    fun updateRemoteDownloadLimit(item: UploadHistoryEntity, newLimit: Int) {
+        viewModelScope.launch {
+            try {
+                val instance = withContext(Dispatchers.IO) { instanceDao.getByUrl(item.hostUrl) }
+                apiClient.updateDownloadLimit(
+                    hostUrl = item.hostUrl,
+                    fileId = item.fileId,
+                    ownerToken = item.ownerToken,
+                    downloadLimit = newLimit,
+                    basicAuth = instance?.basicAuth
+                )
+                withContext(Dispatchers.IO) {
+                    historyDao.updateDownloadLimit(item.localId, newLimit)
+                }
+                emitToast("Zmieniono limit pobrań na $newLimit")
+            } catch (e: Exception) {
+                emitToast("Błąd zmiany limitu pobrań: ${e.message}")
+            }
+        }
+    }
+
+    fun deleteRemoteFile(item: UploadHistoryEntity) {
+        viewModelScope.launch {
+            try {
+                val instance = withContext(Dispatchers.IO) { instanceDao.getByUrl(item.hostUrl) }
+                apiClient.deleteFile(item.hostUrl, item.fileId, item.ownerToken, instance?.basicAuth)
+                withContext(Dispatchers.IO) {
+                    historyDao.markDeleted(item.localId, System.currentTimeMillis())
+                }
+                emitToast("Usunięto plik z serwera")
+            } catch (e: Exception) {
+                emitToast("Błąd usuwania z serwera: ${e.message}")
+            }
+        }
+    }
+
+    fun deleteLocalHistoryItem(item: UploadHistoryEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            historyDao.deleteById(item.localId)
+        }
+    }
+
+    fun clearExpiredHistory() {
+        viewModelScope.launch(Dispatchers.IO) {
+            historyDao.clearExpiredAndDeleted(System.currentTimeMillis())
+            emitToast("Wyczyszczono wygasłe wpisy")
+        }
+    }
+
+    fun prepareReupload(item: UploadHistoryEntity) {
+        val uriStr = item.sourceUri
+        if (uriStr.isNullOrBlank()) {
+            emitToast("Brak lokalnego pliku źródłowego dla tego wpisu")
+            return
+        }
+        val uri = Uri.parse(uriStr)
+        _selectedHostUrl.value = item.hostUrl
+        setSelectedUris(listOf(uri))
+        _currentTab.value = MainTab.UPLOAD
+        emitToast("Wczytano plik do ponownego wysłania")
+    }
+
+    // --- Download Tab ---
+
+    fun setDownloadUrlInput(url: String) {
+        _downloadUrlInput.value = url
+    }
+
+    fun setDownloadPasswordInput(password: String) {
+        _downloadPasswordInput.value = password
+    }
+
+    fun inspectDownloadLink() {
+        val url = _downloadUrlInput.value.trim()
+        if (url.isBlank()) {
+            emitToast("Wklej link Send")
+            return
+        }
+        val password = _downloadPasswordInput.value.takeIf { it.isNotEmpty() }
+        viewModelScope.launch {
+            _downloadState.value = DownloadUiState.Inspecting
+            try {
+                val parsed = SendUrlParser.parse(url)
+                val instance = withContext(Dispatchers.IO) { instanceDao.getByUrl(parsed.hostUrl) }
+                val res = apiClient.inspectRemoteFile(url, password, instance?.basicAuth)
+                if (res.requiresPassword && password == null) {
+                    _downloadState.value = DownloadUiState.Error(
+                        message = "Ten plik jest chroniony hasłem. Wpisz hasło i spróbuj ponownie.",
+                        needsPassword = true
+                    )
+                } else {
+                    _downloadState.value = DownloadUiState.Inspected(res)
+                }
+            } catch (e: Exception) {
+                val needsPwd = e.message?.contains("hasł", ignoreCase = true) == true
+                _downloadState.value = DownloadUiState.Error(e.message ?: "Błąd sprawdzania linku", needsPwd)
+            }
+        }
+    }
+
+    fun startDownload() {
+        val url = _downloadUrlInput.value.trim()
+        if (url.isBlank()) {
+            emitToast("Wklej link Send")
+            return
+        }
+        val password = _downloadPasswordInput.value.takeIf { it.isNotEmpty() }
+        viewModelScope.launch {
+            _downloadState.value = DownloadUiState.Inspecting
+            try {
+                val parsed = SendUrlParser.parse(url)
+                val instance = withContext(Dispatchers.IO) { instanceDao.getByUrl(parsed.hostUrl) }
+                var savedTarget: FileUtils.DownloadTarget? = null
+                val inspected = apiClient.download(
+                    shareUrl = url,
+                    password = password,
+                    basicAuth = instance?.basicAuth,
+                    outputStreamProvider = { fileName, mimeType, _ ->
+                        val target = FileUtils.createDownloadTarget(app, fileName, mimeType)
+                        savedTarget = target
+                        target.openOutputStream()
+                    },
+                    onProgress = { received, total ->
+                        val name = savedTarget?.displayName ?: "plik"
+                        _downloadState.value = DownloadUiState.Downloading(name, received, total)
+                    }
+                )
+                val target = savedTarget
+                _downloadState.value = DownloadUiState.Completed(
+                    fileName = target?.displayName ?: inspected.metadata?.name ?: "plik",
+                    savedPath = target?.filePath ?: "Download/FFSend",
+                    savedUri = target?.uri,
+                    mimeType = inspected.metadata?.mimeType ?: "application/octet-stream"
+                )
+                emitToast("Pobrano i odszyfrowano do Pobranych (FFSend)")
+            } catch (e: Exception) {
+                val needsPwd = e.message?.contains("hasł", ignoreCase = true) == true
+                _downloadState.value = DownloadUiState.Error(e.message ?: "Błąd pobierania", needsPwd)
+            }
+        }
+    }
+
+    // --- Instances Tab ---
+
+    fun probeSingleInstance(instance: SendInstanceEntity) {
+        viewModelScope.launch {
+            _probingHostUrl.value = instance.url
+            try {
+                val probe = apiClient.probeInstance(instance.url, instance.basicAuth)
+                withContext(Dispatchers.IO) {
+                    instanceDao.upsert(applyProbe(instance, probe))
+                }
+                emitToast(
+                    if (probe.isOnline) "${instance.name}: Online (${probe.latencyMs} ms)"
+                    else "${instance.name}: Offline (${probe.errorMessage})"
+                )
+            } finally {
+                _probingHostUrl.value = null
+            }
+        }
+    }
+
+    fun probeAllInstances() {
+        if (_isProbingAll.value) return
+        viewModelScope.launch {
+            _isProbingAll.value = true
+            try {
+                val all = withContext(Dispatchers.IO) { instanceDao.getAll() }
+                val updated = withContext(Dispatchers.IO) {
+                    all.map { inst ->
+                        async {
+                            val probe = apiClient.probeInstance(inst.url, inst.basicAuth)
+                            applyProbe(inst, probe)
+                        }
+                    }.awaitAll()
+                }
+                withContext(Dispatchers.IO) {
+                    updated.forEach { instanceDao.upsert(it) }
+                }
+                val onlineCount = updated.count { it.isOnline == true }
+                emitToast("Sprawdzono ${updated.size} instancji: $onlineCount online")
+            } finally {
+                _isProbingAll.value = false
+            }
+        }
+    }
+
+    fun syncUpstreamInstances() {
+        viewModelScope.launch {
+            _isProbingAll.value = true
+            try {
+                val upstream = apiClient.fetchUpstreamInstanceUrls()
+                withContext(Dispatchers.IO) {
+                    val existingMap = instanceDao.getAll().associateBy { it.url }
+                    upstream.forEach { row ->
+                        val prev = existingMap[row.url]
+                        if (prev == null) {
+                            instanceDao.upsert(
+                                SendInstanceEntity(
+                                    url = row.url,
+                                    name = row.url.removePrefix("https://"),
+                                    country = row.country.takeLast(4).trim(),
+                                    maxFileSizeBytes = row.sizeLimitBytes,
+                                    maxExpireSeconds = row.timeLimitSeconds,
+                                    maxDownloads = row.dlLimit,
+                                    downloadCountsCsv = "1,2,3,5,10,20,50,100",
+                                    expireTimesCsv = "300,3600,86400,604800"
+                                )
+                            )
+                        }
+                    }
+                }
+                emitToast("Zsynchronizowano ${upstream.size} instancji z timvisee/send-instances")
+                probeAllInstances()
+            } catch (e: Exception) {
+                _isProbingAll.value = false
+                emitToast("Błąd synchronizacji listy: ${e.message}")
+            }
+        }
+    }
+
+    fun addCustomInstance(rawUrl: String, name: String, basicAuth: String?) {
+        viewModelScope.launch {
+            try {
+                val normalized = SendUrlParser.normalizeHost(rawUrl)
+                val cleanName = name.trim().ifEmpty { normalized.removePrefix("https://").removePrefix("http://") }
+                val cleanAuth = basicAuth?.trim()?.takeIf { it.isNotEmpty() }
+                val base = SendInstanceEntity(
+                    url = normalized,
+                    name = cleanName,
+                    country = "CUSTOM",
+                    maxFileSizeBytes = 2_684_354_560L,
+                    maxExpireSeconds = 604_800L,
+                    maxDownloads = 100,
+                    downloadCountsCsv = "1,2,3,5,10,20,50,100",
+                    expireTimesCsv = "300,3600,86400,259200,604800",
+                    isCustom = true,
+                    basicAuth = cleanAuth
+                )
+                val probe = apiClient.probeInstance(normalized, cleanAuth)
+                withContext(Dispatchers.IO) {
+                    instanceDao.upsert(applyProbe(base, probe))
+                }
+                emitToast(
+                    if (probe.isOnline) "Dodano $cleanName (Online, ${probe.latencyMs} ms)"
+                    else "Dodano $cleanName (Offline: ${probe.errorMessage})"
+                )
+            } catch (e: Exception) {
+                emitToast("Błąd dodawania instancji: ${e.message}")
+            }
+        }
+    }
+
+    fun deleteCustomInstance(url: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            instanceDao.deleteCustom(url)
+            if (_selectedHostUrl.value == url) {
+                _selectedHostUrl.value = "https://send.vis.ee"
+            }
+            if (prefs.defaultHostUrl == url) {
+                prefs.defaultHostUrl = "https://send.vis.ee"
+                _defaultHostUrl.value = "https://send.vis.ee"
+            }
+        }
+    }
+
+    private fun applyProbe(inst: SendInstanceEntity, probe: InstanceProbeResult): SendInstanceEntity {
+        val now = System.currentTimeMillis()
+        return inst.copy(
+            isOnline = probe.isOnline,
+            latencyMs = probe.latencyMs,
+            lastProbedAt = now,
+            serverVersion = probe.serverVersion ?: inst.serverVersion,
+            apiVersion = probe.apiVersion?.name ?: inst.apiVersion,
+            maxFileSizeBytes = probe.maxFileSizeBytes ?: inst.maxFileSizeBytes,
+            maxDownloads = probe.maxDownloads ?: inst.maxDownloads,
+            maxExpireSeconds = probe.maxExpireSeconds ?: inst.maxExpireSeconds,
+            downloadCountsCsv = probe.downloadCounts?.joinToString(",") ?: inst.downloadCountsCsv,
+            expireTimesCsv = probe.expireTimesSeconds?.joinToString(",") ?: inst.expireTimesCsv,
+            defaultDownloads = probe.defaultDownloads ?: inst.defaultDownloads,
+            defaultExpireSeconds = probe.defaultExpireSeconds ?: inst.defaultExpireSeconds
+        )
+    }
+
+    // --- Clipboard & Sharing ---
+
+    fun copyLinkOnly(item: UploadHistoryEntity) {
+        copyTextToClipboard("FFSend Link", item.shareUrl)
+    }
+
+    fun copyLinkAndPassword(item: UploadHistoryEntity) {
+        val text = FormatUtils.formatShareText(item.shareUrl, item.password, item.fileName)
+        copyTextToClipboard("FFSend Link i Hasło", text)
+    }
+
+    fun copyPasswordOnly(item: UploadHistoryEntity) {
+        val pwd = item.password
+        if (pwd.isNullOrEmpty()) {
+            emitToast("Ten plik nie ma ustawionego hasła")
+            return
+        }
+        copyTextToClipboard("FFSend Hasło", pwd)
+    }
+
+    fun copyFfsendCommand(item: UploadHistoryEntity) {
+        val cmd = FormatUtils.formatFfsendCommand(item.shareUrl, item.password)
+        copyTextToClipboard("Komenda ffsend", cmd)
+    }
+
+    fun copyBatch(items: List<UploadHistoryEntity>, includePasswords: Boolean) {
+        if (items.isEmpty()) return
+        val text = items.joinToString("\n\n") { item ->
+            if (includePasswords) {
+                FormatUtils.formatShareText(item.shareUrl, item.password, item.fileName)
+            } else {
+                item.shareUrl
+            }
+        }
+        copyTextToClipboard("FFSend (${items.size})", text)
+    }
+
+    fun copyTextToClipboard(label: String, text: String, silent: Boolean = false) {
+        val cm = app.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        if (!silent) {
+            emitToast("Skopiowano: $label")
+        }
+    }
+
+    private fun emitToast(msg: String) {
+        _toastEvents.tryEmit(msg)
+    }
+}
