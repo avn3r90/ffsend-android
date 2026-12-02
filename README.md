@@ -4,6 +4,24 @@ Natywny klient protokołu **Send / ffsend** (`timvisee/ffsend`) na system Androi
 
 ---
 
+## Pobieranie i aktualizacje (Obtainium)
+
+Najnowszą wersję APK możesz pobrać z [Wydania / Releases](http://git.ez/fi9o/ffsend-android/releases) albo dodać aplikację **jednym kliknięciem do Obtainium**:
+
+[![Add to Obtainium](https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.antigravity.ffsend%22%2C%22url%22%3A%22http%3A%2F%2Fgit.ez%2Ffi9o%2Fffsend-android%22%2C%22author%22%3A%22fi9o%22%2C%22name%22%3A%22FFSend%22%7D)
+
+> Link bezpośredni dla sieci lokalnej: `obtainium://add/http://git.ez/fi9o/ffsend-android` (lub przycisk **Aktualizacje / Obtainium** w górnym pasku samej aplikacji).
+
+---
+
+## Zrzuty ekranu
+
+| Wysyłanie i szyfrowanie | Historia i skarbiec haseł | Wszystkie instancje Send |
+| :---: | :---: | :---: |
+| ![Wysyłanie plików](screenshots/01_upload.png) | ![Historia z hasłami](screenshots/02_history.png) | ![Lista instancji](screenshots/03_instances.png) |
+
+---
+
 ## Główne funkcje
 
 1. **Pełne szyfrowanie end-to-end po stronie klienta (Send v3 ECE & Send v2 AES-GCM):**
@@ -15,7 +33,7 @@ Natywny klient protokołu **Send / ffsend** (`timvisee/ffsend`) na system Androi
    - Sprawdzanie dostępności (ping, wersja serwera `/__version__`) oraz automatyczne pobieranie aktualnych limitów (`LIMITS`, `DEFAULTS`) bezpośrednio z instancji.
    - Synchronizacja listy z `timvisee/send-instances` oraz dodawanie własnych instancji self-hosted (z opcjonalnym HTTP Basic Auth).
 3. **Wszystkie opcje udostępniania:**
-   - Wybór pojedynczego lub wielu plików (automatyczne pakowanie do archiwum `.zip` z pełnym manifestem), integracja z menu **Udostępnij (Share Sheet)**.
+   - Wybór pojedynczego lub wielu plików (wysyłanie osobno lub opcjonalne spakowanie do archiwum `.zip` z pełnym manifestem), integracja z menu **Udostępnij (Share Sheet)**.
    - Konfigurowalna **ważność pliku** (czas wygaśnięcia zgodny z limitami danej instancji + własny czas w minutach).
    - Konfigurowalny **limit pobrań** (zgodny z limitami instancji + własna liczba).
    - **Hasło** do pliku (własne lub generator losowego hasła) oraz tryb **Incognito**.

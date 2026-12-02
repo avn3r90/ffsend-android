@@ -81,19 +81,69 @@ import com.antigravity.ffsend.ui.UploadUiState
 import com.antigravity.ffsend.ui.components.QrDialog
 import com.antigravity.ffsend.util.FormatUtils
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun UploadScreen(
     viewModel: MainViewModel,
     onPickFiles: () -> Unit
 ) {
-    val context = LocalContext.current
     val instances by viewModel.instances.collectAsState()
     val selectedHostUrl by viewModel.selectedHostUrl.collectAsState()
     val selectedFiles by viewModel.selectedFiles.collectAsState()
     val uploadState by viewModel.uploadState.collectAsState()
     val autoCopyMode by viewModel.autoCopyMode.collectAsState()
     val incognitoMode by viewModel.incognitoMode.collectAsState()
+
+    UploadScreenContent(
+        instances = instances,
+        selectedHostUrl = selectedHostUrl,
+        selectedFiles = selectedFiles,
+        uploadState = uploadState,
+        autoCopyMode = autoCopyMode,
+        incognitoMode = incognitoMode,
+        onPickFiles = onPickFiles,
+        onRemoveFile = { viewModel.removeSelectedFile(it) },
+        onSelectHost = { viewModel.selectUploadHost(it) },
+        onAutoCopyModeChange = { viewModel.setAutoCopyMode(it) },
+        onIncognitoChange = { viewModel.setIncognitoMode(it) },
+        onStartUpload = { instance, expirySec, dlLimit, pwd, customName, forceZip ->
+            viewModel.startUpload(instance, expirySec, dlLimit, pwd, customName, forceZip)
+        },
+        onResetUploadState = { viewModel.resetUploadState() },
+        onCopyText = { label, text -> viewModel.copyTextToClipboard(label, text) },
+        onCopyLinkOnly = { viewModel.copyLinkOnly(it) },
+        onCopyLinkAndPassword = { viewModel.copyLinkAndPassword(it) },
+        onCopyPasswordOnly = { viewModel.copyPasswordOnly(it) },
+        onCopyFfsendCommand = { viewModel.copyFfsendCommand(it) },
+        onCopyBatch = { entries, withPwd -> viewModel.copyBatch(entries, withPwd) }
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun UploadScreenContent(
+    instances: List<SendInstanceEntity>,
+    selectedHostUrl: String,
+    selectedFiles: List<com.antigravity.ffsend.util.ResolvedUriInfo>,
+    uploadState: UploadUiState,
+    autoCopyMode: AutoCopyMode,
+    incognitoMode: Boolean,
+    initialPassword: String = "",
+    initialShowPassword: Boolean = false,
+    onPickFiles: () -> Unit = {},
+    onRemoveFile: (android.net.Uri) -> Unit = {},
+    onSelectHost: (String) -> Unit = {},
+    onAutoCopyModeChange: (AutoCopyMode) -> Unit = {},
+    onIncognitoChange: (Boolean) -> Unit = {},
+    onStartUpload: (SendInstanceEntity, Long, Int, String?, String?, Boolean) -> Unit = { _, _, _, _, _, _ -> },
+    onResetUploadState: () -> Unit = {},
+    onCopyText: (String, String) -> Unit = { _, _ -> },
+    onCopyLinkOnly: (com.antigravity.ffsend.data.local.UploadHistoryEntity) -> Unit = {},
+    onCopyLinkAndPassword: (com.antigravity.ffsend.data.local.UploadHistoryEntity) -> Unit = {},
+    onCopyPasswordOnly: (com.antigravity.ffsend.data.local.UploadHistoryEntity) -> Unit = {},
+    onCopyFfsendCommand: (com.antigravity.ffsend.data.local.UploadHistoryEntity) -> Unit = {},
+    onCopyBatch: (List<com.antigravity.ffsend.data.local.UploadHistoryEntity>, Boolean) -> Unit = { _, _ -> }
+) {
+    val context = LocalContext.current
 
     val activeInstance: SendInstanceEntity = remember(instances, selectedHostUrl) {
         instances.firstOrNull { it.url == selectedHostUrl }
@@ -107,8 +157,8 @@ fun UploadScreen(
     var selectedDownloads by remember(activeInstance.url) {
         mutableIntStateOf(activeInstance.defaultDownloads.coerceIn(1, activeInstance.maxDownloads))
     }
-    var password by remember { mutableStateOf("") }
-    var showPassword by remember { mutableStateOf(false) }
+    var password by remember { mutableStateOf(initialPassword) }
+    var showPassword by remember { mutableStateOf(initialShowPassword) }
     var customName by remember { mutableStateOf("") }
     var forceZipArchive by remember { mutableStateOf(false) }
     var instanceMenuExpanded by remember { mutableStateOf(false) }
@@ -161,11 +211,11 @@ fun UploadScreen(
                             }
                             if (entries.size > 1) {
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    OutlinedButton(onClick = { viewModel.copyLinkOnly(entry) }) {
+                                    OutlinedButton(onClick = { onCopyLinkOnly(entry) }) {
                                         Text("Kopiuj link", style = MaterialTheme.typography.labelSmall)
                                     }
                                     if (!entry.password.isNullOrEmpty()) {
-                                        OutlinedButton(onClick = { viewModel.copyLinkAndPassword(entry) }) {
+                                        OutlinedButton(onClick = { onCopyLinkAndPassword(entry) }) {
                                             Text("Link + hasło", style = MaterialTheme.typography.labelSmall)
                                         }
                                     }
@@ -181,19 +231,19 @@ fun UploadScreen(
                         val entry = entries.first()
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             if (!entry.password.isNullOrEmpty()) {
-                                Button(onClick = { viewModel.copyLinkAndPassword(entry) }) {
+                                Button(onClick = { onCopyLinkAndPassword(entry) }) {
                                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text("Kopiuj link + hasło")
                                 }
                             }
-                            OutlinedButton(onClick = { viewModel.copyLinkOnly(entry) }) {
+                            OutlinedButton(onClick = { onCopyLinkOnly(entry) }) {
                                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("Sam link")
                             }
                             if (!entry.password.isNullOrEmpty()) {
-                                OutlinedButton(onClick = { viewModel.copyPasswordOnly(entry) }) {
+                                OutlinedButton(onClick = { onCopyPasswordOnly(entry) }) {
                                     Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text("Hasło")
@@ -215,7 +265,7 @@ fun UploadScreen(
                                 Spacer(Modifier.width(6.dp))
                                 Text("Udostępnij")
                             }
-                            OutlinedButton(onClick = { viewModel.copyFfsendCommand(entry) }) {
+                            OutlinedButton(onClick = { onCopyFfsendCommand(entry) }) {
                                 Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text("CLI")
@@ -223,13 +273,13 @@ fun UploadScreen(
                         }
                     } else {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { viewModel.copyBatch(entries, includePasswords = true) }) {
+                            Button(onClick = { onCopyBatch(entries, true) }) {
                                 Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
                                 Text(if (hasAnyPassword) "Kopiuj wszystkie (z hasłami)" else "Kopiuj wszystkie linki")
                             }
                             if (hasAnyPassword) {
-                                OutlinedButton(onClick = { viewModel.copyBatch(entries, includePasswords = false) }) {
+                                OutlinedButton(onClick = { onCopyBatch(entries, false) }) {
                                     Text("Same linki")
                                 }
                             }
@@ -249,7 +299,7 @@ fun UploadScreen(
                             }
                         }
                     }
-                    TextButton(onClick = { viewModel.resetUploadState() }, modifier = Modifier.align(Alignment.End)) {
+                    TextButton(onClick = onResetUploadState, modifier = Modifier.align(Alignment.End)) {
                         Text("Wyślij kolejny")
                     }
                 }
@@ -316,7 +366,7 @@ fun UploadScreen(
                                 Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
                                 Text("${FormatUtils.formatBytes(file.size)} • ${file.mimeType}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
-                            IconButton(onClick = { viewModel.removeSelectedFile(file.uri) }, modifier = Modifier.size(28.dp)) {
+                            IconButton(onClick = { onRemoveFile(file.uri) }, modifier = Modifier.size(28.dp)) {
                                 Icon(Icons.Default.Close, contentDescription = "Usuń", modifier = Modifier.size(16.dp))
                             }
                         }
@@ -410,7 +460,7 @@ fun UploadScreen(
                             }
                         },
                         onClick = {
-                            viewModel.selectUploadHost(inst.url)
+                            onSelectHost(inst.url)
                             instanceMenuExpanded = false
                         }
                     )
@@ -521,7 +571,7 @@ fun UploadScreen(
                     AutoCopyMode.entries.forEach { mode ->
                         FilterChip(
                             selected = autoCopyMode == mode,
-                            onClick = { viewModel.setAutoCopyMode(mode) },
+                            onClick = { onAutoCopyModeChange(mode) },
                             label = { Text(mode.label) }
                         )
                     }
@@ -535,7 +585,7 @@ fun UploadScreen(
                         Text("Tryb incognito", style = MaterialTheme.typography.bodyMedium)
                         Text("Nie zapisuj linku ani hasła w lokalnej historii", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Switch(checked = incognitoMode, onCheckedChange = { viewModel.setIncognitoMode(it) })
+                    Switch(checked = incognitoMode, onCheckedChange = onIncognitoChange)
                 }
             }
         }
@@ -565,13 +615,13 @@ fun UploadScreen(
 
         Button(
             onClick = {
-                viewModel.startUpload(
-                    instance = activeInstance,
-                    expirySeconds = selectedExpirySeconds,
-                    downloadLimit = selectedDownloads,
-                    password = password,
-                    customName = customName,
-                    forceZipArchive = forceZipArchive
+                onStartUpload(
+                    activeInstance,
+                    selectedExpirySeconds,
+                    selectedDownloads,
+                    password,
+                    customName,
+                    forceZipArchive
                 )
             },
             enabled = selectedFiles.isNotEmpty() && !exceedsLimit && uploadState !is UploadUiState.Uploading && uploadState !is UploadUiState.Preparing,
@@ -633,8 +683,8 @@ fun UploadScreen(
             title = "Kod QR linku Send",
             shareUrl = url,
             password = pwd,
-            onCopyLink = { viewModel.copyTextToClipboard("Link Send", url) },
-            onCopyLinkAndPassword = { viewModel.copyTextToClipboard("Link i Hasło", FormatUtils.formatShareText(url, pwd)) },
+            onCopyLink = { onCopyText("Link Send", url) },
+            onCopyLinkAndPassword = { onCopyText("Link i Hasło", FormatUtils.formatShareText(url, pwd)) },
             onDismiss = { qrEntry = null }
         )
     }

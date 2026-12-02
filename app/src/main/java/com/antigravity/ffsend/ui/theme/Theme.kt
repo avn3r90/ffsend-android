@@ -21,6 +21,8 @@ private val LightColors = lightColorScheme(
     secondaryContainer = Color(0xFFE0ECFF),
     onSecondaryContainer = Color(0xFF001A41),
     tertiary = Color(0xFF00897B),
+    tertiaryContainer = Color(0xFFD3F4EC),
+    onTertiaryContainer = Color(0xFF003B33),
     background = Color(0xFFF6F8FC),
     surface = Color.White,
     surfaceVariant = Color(0xFFEBF0F7),
@@ -37,6 +39,8 @@ private val DarkColors = darkColorScheme(
     secondaryContainer = Color(0xFF1A2A42),
     onSecondaryContainer = Color(0xFFD6E9FF),
     tertiary = Color(0xFF4DB6AC),
+    tertiaryContainer = Color(0xFF004D44),
+    onTertiaryContainer = Color(0xFFB2DFDB),
     background = Color(0xFF0E141B),
     surface = Color(0xFF151D26),
     surfaceVariant = Color(0xFF1E2936),
@@ -46,10 +50,11 @@ private val DarkColors = darkColorScheme(
 @Composable
 fun FFSendTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    dynamicColor: Boolean = true,
     content: @Composable () -> Unit
 ) {
     val colorScheme = when {
-        Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
             val ctx = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(ctx) else dynamicLightColorScheme(ctx)
         }

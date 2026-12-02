@@ -50,13 +50,46 @@ import com.antigravity.ffsend.ui.MainTab
 import com.antigravity.ffsend.ui.MainViewModel
 import com.antigravity.ffsend.util.FormatUtils
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InstancesScreen(viewModel: MainViewModel) {
     val instances by viewModel.instances.collectAsState()
     val defaultHostUrl by viewModel.defaultHostUrl.collectAsState()
     val isProbingAll by viewModel.isProbingAll.collectAsState()
     val probingHostUrl by viewModel.probingHostUrl.collectAsState()
+
+    InstancesScreenContent(
+        instances = instances,
+        defaultHostUrl = defaultHostUrl,
+        isProbingAll = isProbingAll,
+        probingHostUrl = probingHostUrl,
+        onProbeAll = { viewModel.probeAllInstances() },
+        onSyncUpstream = { viewModel.syncUpstreamInstances() },
+        onProbeSingle = { viewModel.probeSingleInstance(it) },
+        onSetDefault = { viewModel.setDefaultHost(it) },
+        onSelectForUpload = { url ->
+            viewModel.selectUploadHost(url)
+            viewModel.selectTab(MainTab.UPLOAD)
+        },
+        onAddCustom = { url, name, auth -> viewModel.addCustomInstance(url, name, auth) },
+        onDeleteCustom = { viewModel.deleteCustomInstance(it) }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun InstancesScreenContent(
+    instances: List<com.antigravity.ffsend.data.local.SendInstanceEntity>,
+    defaultHostUrl: String,
+    isProbingAll: Boolean,
+    probingHostUrl: String?,
+    onProbeAll: () -> Unit,
+    onSyncUpstream: () -> Unit,
+    onProbeSingle: (com.antigravity.ffsend.data.local.SendInstanceEntity) -> Unit,
+    onSetDefault: (String) -> Unit,
+    onSelectForUpload: (String) -> Unit,
+    onAddCustom: (String, String, String?) -> Unit,
+    onDeleteCustom: (String) -> Unit
+) {
     var showAddDialog by remember { mutableStateOf(false) }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -73,7 +106,7 @@ fun InstancesScreen(viewModel: MainViewModel) {
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Button(
-                    onClick = { viewModel.probeAllInstances() },
+                    onClick = onProbeAll,
                     enabled = !isProbingAll
                 ) {
                     Icon(Icons.Default.NetworkCheck, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -81,7 +114,7 @@ fun InstancesScreen(viewModel: MainViewModel) {
                     Text("Sprawdź wszystkie")
                 }
                 OutlinedButton(
-                    onClick = { viewModel.syncUpstreamInstances() },
+                    onClick = onSyncUpstream,
                     enabled = !isProbingAll
                 ) {
                     Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -132,7 +165,7 @@ fun InstancesScreen(viewModel: MainViewModel) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            IconButton(onClick = { viewModel.setDefaultHost(inst.url) }) {
+                            IconButton(onClick = { onSetDefault(inst.url) }) {
                                 Icon(
                                     if (isDefault) Icons.Default.Star else Icons.Default.StarBorder,
                                     contentDescription = "Ustaw jako domyślną",
@@ -140,13 +173,13 @@ fun InstancesScreen(viewModel: MainViewModel) {
                                 )
                             }
                             IconButton(
-                                onClick = { viewModel.probeSingleInstance(inst) },
+                                onClick = { onProbeSingle(inst) },
                                 enabled = probingHostUrl != inst.url
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = "Sprawdź status i limity")
                             }
                             if (inst.isCustom) {
-                                IconButton(onClick = { viewModel.deleteCustomInstance(inst.url) }) {
+                                IconButton(onClick = { onDeleteCustom(inst.url) }) {
                                     Icon(Icons.Default.Delete, contentDescription = "Usuń własną instancję")
                                 }
                             }
@@ -201,14 +234,11 @@ fun InstancesScreen(viewModel: MainViewModel) {
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = {
-                                viewModel.selectUploadHost(inst.url)
-                                viewModel.selectTab(MainTab.UPLOAD)
-                            }) {
+                            OutlinedButton(onClick = { onSelectForUpload(inst.url) }) {
                                 Text("Użyj do wysłania")
                             }
                             if (!isDefault) {
-                                TextButton(onClick = { viewModel.setDefaultHost(inst.url) }) {
+                                TextButton(onClick = { onSetDefault(inst.url) }) {
                                     Text("Ustaw domyślną")
                                 }
                             }
@@ -254,7 +284,7 @@ fun InstancesScreen(viewModel: MainViewModel) {
             confirmButton = {
                 Button(onClick = {
                     if (customUrl.isNotBlank()) {
-                        viewModel.addCustomInstance(customUrl, customName, basicAuth)
+                        onAddCustom(customUrl, customName, basicAuth)
                         showAddDialog = false
                     }
                 }) {

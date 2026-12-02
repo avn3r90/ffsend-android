@@ -81,23 +81,10 @@ enum class HistoryFilter(val label: String) {
     EXPIRED("Wygasłe")
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HistoryScreen(viewModel: MainViewModel) {
-    val context = LocalContext.current
     val history by viewModel.history.collectAsState()
-    var searchQuery by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf(HistoryFilter.ALL) }
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-
-    var selectionMode by remember { mutableStateOf(false) }
-    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
-    var revealedPasswordIds by remember { mutableStateOf(setOf<Long>()) }
-
-    var manageTarget by remember { mutableStateOf<UploadHistoryEntity?>(null) }
-    var qrTarget by remember { mutableStateOf<UploadHistoryEntity?>(null) }
-    var editPasswordTarget by remember { mutableStateOf<UploadHistoryEntity?>(null) }
-    var editLimitTarget by remember { mutableStateOf<UploadHistoryEntity?>(null) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -105,6 +92,56 @@ fun HistoryScreen(viewModel: MainViewModel) {
             nowMillis = System.currentTimeMillis()
         }
     }
+
+    HistoryScreenContent(
+        history = history,
+        nowMillis = nowMillis,
+        onClearExpired = { viewModel.clearExpiredHistory() },
+        onCopyBatch = { items, withPwd -> viewModel.copyBatch(items, includePasswords = withPwd) },
+        onRefreshStatus = { viewModel.refreshRemoteStatus(it) },
+        onCopyPassword = { viewModel.copyPasswordOnly(it) },
+        onCopyLinkAndPassword = { viewModel.copyLinkAndPassword(it) },
+        onCopyLinkOnly = { viewModel.copyLinkOnly(it) },
+        onCopyFfsendCommand = { viewModel.copyFfsendCommand(it) },
+        onUpdatePassword = { item, pass -> viewModel.updateRemotePassword(item, pass) },
+        onUpdateLimit = { item, limit -> viewModel.updateRemoteDownloadLimit(item, limit) },
+        onReupload = { viewModel.prepareReupload(it) },
+        onDeleteRemote = { viewModel.deleteRemoteFile(it) },
+        onDeleteLocal = { viewModel.deleteLocalHistoryItem(it) }
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun HistoryScreenContent(
+    history: List<UploadHistoryEntity>,
+    nowMillis: Long = System.currentTimeMillis(),
+    initialRevealedIds: Set<Long> = emptySet(),
+    onClearExpired: () -> Unit = {},
+    onCopyBatch: (List<UploadHistoryEntity>, Boolean) -> Unit = { _, _ -> },
+    onRefreshStatus: (UploadHistoryEntity) -> Unit = {},
+    onCopyPassword: (UploadHistoryEntity) -> Unit = {},
+    onCopyLinkAndPassword: (UploadHistoryEntity) -> Unit = {},
+    onCopyLinkOnly: (UploadHistoryEntity) -> Unit = {},
+    onCopyFfsendCommand: (UploadHistoryEntity) -> Unit = {},
+    onUpdatePassword: (UploadHistoryEntity, String) -> Unit = { _, _ -> },
+    onUpdateLimit: (UploadHistoryEntity, Int) -> Unit = { _, _ -> },
+    onReupload: (UploadHistoryEntity) -> Unit = {},
+    onDeleteRemote: (UploadHistoryEntity) -> Unit = {},
+    onDeleteLocal: (UploadHistoryEntity) -> Unit = {}
+) {
+    val context = LocalContext.current
+    var searchQuery by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf(HistoryFilter.ALL) }
+
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(setOf<Long>()) }
+    var revealedPasswordIds by remember { mutableStateOf(initialRevealedIds) }
+
+    var manageTarget by remember { mutableStateOf<UploadHistoryEntity?>(null) }
+    var qrTarget by remember { mutableStateOf<UploadHistoryEntity?>(null) }
+    var editPasswordTarget by remember { mutableStateOf<UploadHistoryEntity?>(null) }
+    var editLimitTarget by remember { mutableStateOf<UploadHistoryEntity?>(null) }
 
     val filtered = remember(history, searchQuery, filter, nowMillis) {
         history.filter { item ->
@@ -175,7 +212,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
                             contentDescription = "Zaznacz wiele"
                         )
                     }
-                    IconButton(onClick = { viewModel.clearExpiredHistory() }) {
+                    IconButton(onClick = onClearExpired) {
                         Icon(Icons.Default.CleaningServices, contentDescription = "Wyczyść wygasłe")
                     }
                 }
@@ -205,7 +242,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
                                 enabled = selectedIds.isNotEmpty(),
                                 onClick = {
                                     val chosen = filtered.filter { it.localId in selectedIds }
-                                    viewModel.copyBatch(chosen, includePasswords = true)
+                                    onCopyBatch(chosen, true)
                                     selectionMode = false
                                     selectedIds = emptySet()
                                 }
@@ -273,7 +310,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
-                                IconButton(onClick = { viewModel.refreshRemoteStatus(item) }) {
+                                IconButton(onClick = { onRefreshStatus(item) }) {
                                     Icon(Icons.Default.Refresh, contentDescription = "Odśwież status na serwerze")
                                 }
                                 IconButton(onClick = { manageTarget = item }) {
@@ -356,7 +393,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
                                             )
                                         }
                                         IconButton(
-                                            onClick = { viewModel.copyPasswordOnly(item) },
+                                            onClick = { onCopyPassword(item) },
                                             modifier = Modifier.size(32.dp)
                                         ) {
                                             Icon(Icons.Default.Key, contentDescription = "Kopiuj hasło", modifier = Modifier.size(18.dp))
@@ -369,7 +406,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 if (!item.password.isNullOrEmpty()) {
                                     Button(
-                                        onClick = { viewModel.copyLinkAndPassword(item) },
+                                        onClick = { onCopyLinkAndPassword(item) },
                                         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                     ) {
                                         Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -378,7 +415,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
                                     }
                                 }
                                 OutlinedButton(
-                                    onClick = { viewModel.copyLinkOnly(item) },
+                                    onClick = { onCopyLinkOnly(item) },
                                     contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
                                     Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -424,7 +461,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
                     }
                     Spacer(Modifier.height(4.dp))
                     OutlinedButton(onClick = {
-                        viewModel.refreshRemoteStatus(item)
+                        onRefreshStatus(item)
                         manageTarget = null
                     }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -448,7 +485,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
                         Text("Zmień limit pobrań na serwerze")
                     }
                     OutlinedButton(onClick = {
-                        viewModel.copyFfsendCommand(item)
+                        onCopyFfsendCommand(item)
                         manageTarget = null
                     }, modifier = Modifier.fillMaxWidth()) {
                         Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -457,7 +494,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
                     }
                     if (!item.sourceUri.isNullOrBlank()) {
                         OutlinedButton(onClick = {
-                            viewModel.prepareReupload(item)
+                            onReupload(item)
                             manageTarget = null
                         }, modifier = Modifier.fillMaxWidth()) {
                             Icon(Icons.Default.Replay, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -467,7 +504,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
                     }
                     Button(
                         onClick = {
-                            viewModel.deleteRemoteFile(item)
+                            onDeleteRemote(item)
                             manageTarget = null
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
@@ -479,7 +516,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
                     }
                     TextButton(
                         onClick = {
-                            viewModel.deleteLocalHistoryItem(item)
+                            onDeleteLocal(item)
                             manageTarget = null
                         },
                         modifier = Modifier.fillMaxWidth()
@@ -521,7 +558,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
             },
             confirmButton = {
                 Button(onClick = {
-                    viewModel.updateRemotePassword(item, newPass)
+                    onUpdatePassword(item, newPass)
                     editPasswordTarget = null
                 }) { Text("Zapisz") }
             },
@@ -550,7 +587,7 @@ fun HistoryScreen(viewModel: MainViewModel) {
             confirmButton = {
                 Button(onClick = {
                     val limit = newLimitStr.toIntOrNull()?.coerceAtLeast(1)
-                    if (limit != null) viewModel.updateRemoteDownloadLimit(item, limit)
+                    if (limit != null) onUpdateLimit(item, limit)
                     editLimitTarget = null
                 }) { Text("Zapisz") }
             },
@@ -565,8 +602,8 @@ fun HistoryScreen(viewModel: MainViewModel) {
             title = item.fileName,
             shareUrl = item.shareUrl,
             password = item.password,
-            onCopyLink = { viewModel.copyLinkOnly(item) },
-            onCopyLinkAndPassword = { viewModel.copyLinkAndPassword(item) },
+            onCopyLink = { onCopyLinkOnly(item) },
+            onCopyLinkAndPassword = { onCopyLinkAndPassword(item) },
             onDismiss = { qrTarget = null }
         )
     }
