@@ -9,6 +9,7 @@ import android.net.Uri
 import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.antigravity.ffsend.BuildConfig
 import com.antigravity.ffsend.FFSendApp
 import com.antigravity.ffsend.api.InstanceProbeResult
 import com.antigravity.ffsend.api.RemoteInspectResult
@@ -20,9 +21,15 @@ import com.antigravity.ffsend.data.local.PrefsManager
 import com.antigravity.ffsend.data.local.PublicInstancesSeed
 import com.antigravity.ffsend.data.local.SendInstanceEntity
 import com.antigravity.ffsend.data.local.UploadHistoryEntity
+import com.antigravity.ffsend.update.AppUpdateInfo
+import com.antigravity.ffsend.update.AppUpdater
+import com.antigravity.ffsend.update.InstallLaunchResult
+import com.antigravity.ffsend.update.UpdateCheckResult
+import com.antigravity.ffsend.update.UpdateCheckWorker
 import com.antigravity.ffsend.util.FileUtils
 import com.antigravity.ffsend.util.FormatUtils
 import com.antigravity.ffsend.util.ResolvedUriInfo
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -61,6 +68,16 @@ sealed class DownloadUiState {
     data class Downloading(val fileName: String, val receivedBytes: Long, val totalBytes: Long) : DownloadUiState()
     data class Completed(val fileName: String, val savedPath: String, val savedUri: Uri?, val mimeType: String) : DownloadUiState()
     data class Error(val message: String, val needsPassword: Boolean = false) : DownloadUiState()
+}
+
+sealed class AppUpdateUiState {
+    object Idle : AppUpdateUiState()
+    object Checking : AppUpdateUiState()
+    data class UpToDate(val currentVersion: String) : AppUpdateUiState()
+    data class Available(val info: AppUpdateInfo) : AppUpdateUiState()
+    data class Downloading(val info: AppUpdateInfo, val downloadedBytes: Long, val totalBytes: Long) : AppUpdateUiState()
+    data class ReadyToInstall(val info: AppUpdateInfo, val apkFile: File, val needsPermission: Boolean) : AppUpdateUiState()
+    data class Error(val message: String) : AppUpdateUiState()
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -115,10 +132,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _toastEvents = MutableSharedFlow<String>(extraBufferCapacity = 8)
     val toastEvents = _toastEvents.asSharedFlow()
 
+    private val _updateState = MutableStateFlow<AppUpdateUiState>(AppUpdateUiState.Idle)
+    val updateState: StateFlow<AppUpdateUiState> = _updateState.asStateFlow()
+
+    private val _showUpdateDialog = MutableStateFlow(false)
+    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
+
+    private val _lastUpdateCheckMillis = MutableStateFlow(prefs.lastUpdateCheckMillis)
+    val lastUpdateCheckMillis: StateFlow<Long> = _lastUpdateCheckMillis.asStateFlow()
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             instanceDao.insertAllIgnore(PublicInstancesSeed.instances)
         }
+        // Check GitHub releases on every app launch
+        checkForUpdates(manual = false)
     }
 
     fun selectTab(tab: MainTab) {
@@ -148,6 +176,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun handleIncomingIntent(intent: Intent?) {
         if (intent == null) return
+        if (intent.getBooleanExtra(UpdateCheckWorker.EXTRA_SHOW_UPDATE_DIALOG, false)) {
+            _showUpdateDialog.value = true
+            checkForUpdates(manual = true)
+        }
         when (intent.action) {
             Intent.ACTION_SEND -> {
                 val uri = extractStreamUri(intent)
@@ -764,5 +796,97 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun emitToast(msg: String) {
         _toastEvents.tryEmit(msg)
+    }
+
+    // --- In-App GitHub Updater ---
+
+    fun openUpdateDialog() {
+        _showUpdateDialog.value = true
+        val cur = _updateState.value
+        if (cur is AppUpdateUiState.Idle || cur is AppUpdateUiState.UpToDate || cur is AppUpdateUiState.Error) {
+            checkForUpdates(manual = true)
+        }
+    }
+
+    fun dismissUpdateDialog() {
+        _showUpdateDialog.value = false
+    }
+
+    fun checkForUpdates(manual: Boolean) {
+        val current = _updateState.value
+        if (current is AppUpdateUiState.Checking || current is AppUpdateUiState.Downloading) return
+
+        viewModelScope.launch {
+            _updateState.value = AppUpdateUiState.Checking
+            try {
+                when (val result = AppUpdater.checkForUpdate(BuildConfig.VERSION_NAME)) {
+                    is UpdateCheckResult.UpdateAvailable -> {
+                        val now = System.currentTimeMillis()
+                        prefs.lastUpdateCheckMillis = now
+                        _lastUpdateCheckMillis.value = now
+                        _updateState.value = AppUpdateUiState.Available(result.info)
+                        if (manual || result.info.versionName != prefs.skippedUpdateVersion) {
+                            _showUpdateDialog.value = true
+                        }
+                    }
+                    is UpdateCheckResult.UpToDate -> {
+                        val now = System.currentTimeMillis()
+                        prefs.lastUpdateCheckMillis = now
+                        _lastUpdateCheckMillis.value = now
+                        _updateState.value = AppUpdateUiState.UpToDate(BuildConfig.VERSION_NAME)
+                        if (manual) {
+                            emitToast("Masz najnowszą wersję (${BuildConfig.VERSION_NAME})")
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                if (manual) {
+                    _updateState.value = AppUpdateUiState.Error(e.message ?: "Błąd sprawdzania aktualizacji")
+                } else {
+                    _updateState.value = AppUpdateUiState.Idle
+                }
+            }
+        }
+    }
+
+    fun skipUpdateVersion(versionName: String) {
+        prefs.skippedUpdateVersion = versionName
+        _showUpdateDialog.value = false
+        emitToast("Pominięto wersję $versionName")
+    }
+
+    fun downloadAndInstallUpdate(info: AppUpdateInfo) {
+        viewModelScope.launch {
+            _updateState.value = AppUpdateUiState.Downloading(info, 0L, info.apkSizeBytes)
+            try {
+                val apkFile = AppUpdater.downloadApk(app, info) { downloaded, total ->
+                    _updateState.value = AppUpdateUiState.Downloading(info, downloaded, total)
+                }
+                val launchRes = AppUpdater.launchApkInstaller(app, apkFile)
+                _updateState.value = AppUpdateUiState.ReadyToInstall(
+                    info = info,
+                    apkFile = apkFile,
+                    needsPermission = launchRes == InstallLaunchResult.NeedsInstallPermission
+                )
+                if (launchRes == InstallLaunchResult.NeedsInstallPermission) {
+                    emitToast("Zezwól na instalację z tego źródła, a następnie kliknij „Zainstaluj teraz”")
+                }
+            } catch (e: Exception) {
+                _updateState.value = AppUpdateUiState.Error("Błąd pobierania APK: ${e.message}")
+            }
+        }
+    }
+
+    fun installDownloadedUpdate(info: AppUpdateInfo, apkFile: File) {
+        try {
+            val launchRes = AppUpdater.launchApkInstaller(app, apkFile)
+            _updateState.value = AppUpdateUiState.ReadyToInstall(
+                info = info,
+                apkFile = apkFile,
+                needsPermission = launchRes == InstallLaunchResult.NeedsInstallPermission
+            )
+        } catch (e: Exception) {
+            _updateState.value = AppUpdateUiState.Error("Nie udało się uruchomić instalatora: ${e.message}")
+        }
     }
 }

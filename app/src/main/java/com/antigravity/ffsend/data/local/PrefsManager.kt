@@ -28,9 +28,24 @@ class PrefsManager(context: Context) {
         get() = prefs.getBoolean(KEY_INCOGNITO, false)
         set(value) = prefs.edit().putBoolean(KEY_INCOGNITO, value).apply()
 
+    var lastUpdateCheckMillis: Long
+        get() = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, value).apply()
+
+    var skippedUpdateVersion: String?
+        get() = prefs.getString(KEY_SKIPPED_UPDATE_VERSION, null)
+        set(value) = prefs.edit().putString(KEY_SKIPPED_UPDATE_VERSION, value).apply()
+
+    var lastNotifiedUpdateVersion: String?
+        get() = prefs.getString(KEY_LAST_NOTIFIED_VERSION, null)
+        set(value) = prefs.edit().putString(KEY_LAST_NOTIFIED_VERSION, value).apply()
+
     companion object {
         private const val KEY_DEFAULT_HOST = "default_host"
         private const val KEY_AUTO_COPY_MODE = "auto_copy_mode"
         private const val KEY_INCOGNITO = "incognito_mode"
+        private const val KEY_LAST_UPDATE_CHECK = "last_update_check_millis"
+        private const val KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
+        private const val KEY_LAST_NOTIFIED_VERSION = "last_notified_update_version"
     }
 }
