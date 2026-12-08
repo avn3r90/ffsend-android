@@ -1,14 +1,14 @@
 package com.antigravity.ffsend.ui.screens
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,7 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.antigravity.ffsend.data.local.SendInstanceEntity
 import com.antigravity.ffsend.ui.MainTab
 import com.antigravity.ffsend.ui.MainViewModel
 import com.antigravity.ffsend.util.FormatUtils
@@ -75,16 +77,15 @@ fun InstancesScreen(viewModel: MainViewModel) {
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun InstancesScreenContent(
-    instances: List<com.antigravity.ffsend.data.local.SendInstanceEntity>,
+    instances: List<SendInstanceEntity>,
     defaultHostUrl: String,
     isProbingAll: Boolean,
     probingHostUrl: String?,
     onProbeAll: () -> Unit,
     onSyncUpstream: () -> Unit,
-    onProbeSingle: (com.antigravity.ffsend.data.local.SendInstanceEntity) -> Unit,
+    onProbeSingle: (SendInstanceEntity) -> Unit,
     onSetDefault: (String) -> Unit,
     onSelectForUpload: (String) -> Unit,
     onAddCustom: (String, String, String?) -> Unit,
@@ -96,35 +97,42 @@ fun InstancesScreenContent(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Text(
-                "Instancje Send (${instances.size})",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Button(
                     onClick = onProbeAll,
-                    enabled = !isProbingAll
+                    enabled = !isProbingAll,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier.height(34.dp)
                 ) {
-                    Icon(Icons.Default.NetworkCheck, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Sprawdź wszystkie")
+                    Icon(Icons.Default.NetworkCheck, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Sprawdź (${instances.size})", style = MaterialTheme.typography.labelMedium)
                 }
                 OutlinedButton(
                     onClick = onSyncUpstream,
-                    enabled = !isProbingAll
+                    enabled = !isProbingAll,
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier.height(34.dp)
                 ) {
-                    Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Aktualizuj listę")
+                    Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Aktualizuj", style = MaterialTheme.typography.labelMedium)
                 }
-                OutlinedButton(onClick = { showAddDialog = true }) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Dodaj własną")
+                OutlinedButton(
+                    onClick = { showAddDialog = true },
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier.height(34.dp)
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Własna", style = MaterialTheme.typography.labelMedium)
                 }
             }
             if (isProbingAll) {
@@ -134,115 +142,90 @@ fun InstancesScreenContent(
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             items(instances, key = { it.url }) { inst ->
                 val isDefault = inst.url == defaultHostUrl
                 Card(
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(10.dp),
                     colors = CardDefaults.cardColors(
                         containerColor = if (isDefault) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                         else MaterialTheme.colorScheme.surface
                     ),
                     elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSelectForUpload(inst.url) }
                 ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "${FormatUtils.countryFlag(inst.country)} ${inst.name}",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Text(
-                                    inst.url,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
+                            Text(
+                                "${FormatUtils.countryFlag(inst.country)} ${inst.url.removePrefix("https://")}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            val statusText = when (inst.isOnline) {
+                                true -> "${inst.latencyMs ?: 0}ms"
+                                false -> "Offline"
+                                null -> null
                             }
-                            IconButton(onClick = { onSetDefault(inst.url) }) {
+                            if (statusText != null) {
+                                Surface(
+                                    color = if (inst.isOnline == true) MaterialTheme.colorScheme.tertiaryContainer
+                                    else MaterialTheme.colorScheme.errorContainer,
+                                    shape = RoundedCornerShape(6.dp)
+                                ) {
+                                    Text(
+                                        statusText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (inst.isOnline == true) MaterialTheme.colorScheme.onTertiaryContainer
+                                        else MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            IconButton(onClick = { onSetDefault(inst.url) }, modifier = Modifier.size(28.dp)) {
                                 Icon(
                                     if (isDefault) Icons.Default.Star else Icons.Default.StarBorder,
                                     contentDescription = "Ustaw jako domyślną",
-                                    tint = if (isDefault) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    tint = if (isDefault) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                             IconButton(
                                 onClick = { onProbeSingle(inst) },
-                                enabled = probingHostUrl != inst.url
+                                enabled = probingHostUrl != inst.url,
+                                modifier = Modifier.size(28.dp)
                             ) {
-                                Icon(Icons.Default.Refresh, contentDescription = "Sprawdź status i limity")
+                                Icon(Icons.Default.Refresh, contentDescription = "Sprawdź", modifier = Modifier.size(16.dp))
                             }
                             if (inst.isCustom) {
-                                IconButton(onClick = { onDeleteCustom(inst.url) }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Usuń własną instancję")
+                                IconButton(onClick = { onDeleteCustom(inst.url) }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Usuń", modifier = Modifier.size(16.dp))
                                 }
                             }
                         }
 
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            val statusLabel = when (inst.isOnline) {
-                                true -> "Online (${inst.latencyMs ?: 0} ms)"
-                                false -> "Offline"
-                                null -> "Nie sprawdzono"
-                            }
-                            Surface(
-                                color = when (inst.isOnline) {
-                                    true -> MaterialTheme.colorScheme.tertiaryContainer
-                                    false -> MaterialTheme.colorScheme.errorContainer
-                                    null -> MaterialTheme.colorScheme.surfaceVariant
-                                },
-                                shape = RoundedCornerShape(8.dp)
-                            ) {
-                                Text(statusLabel, style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp))
-                            }
-                            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
-                                Text(
-                                    "Max ${FormatUtils.formatBytes(inst.maxFileSizeBytes)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
-                                Text(
-                                    "Czas: ${FormatUtils.formatDurationSeconds(inst.maxExpireSeconds)}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                            Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
-                                Text(
-                                    "Pobrań: ${inst.maxDownloads}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                            if (!inst.serverVersion.isNullOrBlank()) {
-                                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(8.dp)) {
-                                    Text(
-                                        inst.serverVersion,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(onClick = { onSelectForUpload(inst.url) }) {
-                                Text("Użyj do wysłania")
-                            }
-                            if (!isDefault) {
-                                TextButton(onClick = { onSetDefault(inst.url) }) {
-                                    Text("Ustaw domyślną")
-                                }
-                            }
-                        }
+                        val versionPart = inst.serverVersion?.let { " • $it" } ?: ""
+                        val defaultPart = if (isDefault) " • Domyślna" else ""
+                        Text(
+                            text = "Max ${FormatUtils.formatBytes(inst.maxFileSizeBytes)} • ${FormatUtils.formatDurationSeconds(inst.maxExpireSeconds)} • ${inst.maxDownloads} pobrań$versionPart$defaultPart",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }

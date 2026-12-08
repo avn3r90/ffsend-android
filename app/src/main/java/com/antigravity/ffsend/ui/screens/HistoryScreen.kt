@@ -1,11 +1,12 @@
 package com.antigravity.ffsend.ui.screens
 
 import android.content.Intent
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -28,6 +30,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.QrCode2
@@ -44,7 +47,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -111,7 +113,6 @@ fun HistoryScreen(viewModel: MainViewModel) {
     )
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun HistoryScreenContent(
     history: List<UploadHistoryEntity>,
@@ -162,22 +163,22 @@ fun HistoryScreenContent(
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        // Search & Filter header
+        // Compact Search & Filter header
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
-                placeholder = { Text("Szukaj po nazwie pliku, hoście lub linku...") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                placeholder = { Text("Szukaj pliku lub hosta...", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, modifier = Modifier.size(18.dp)) },
                 trailingIcon = {
                     if (searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { searchQuery = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = "Wyczyść")
+                        IconButton(onClick = { searchQuery = "" }, modifier = Modifier.size(32.dp)) {
+                            Icon(Icons.Default.Close, contentDescription = "Wyczyść", modifier = Modifier.size(16.dp))
                         }
                     }
                 },
@@ -190,30 +191,36 @@ fun HistoryScreenContent(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.weight(1f)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     HistoryFilter.entries.forEach { f ->
-                        FilterChip(
+                        CompactPill(
+                            label = f.label,
                             selected = filter == f,
-                            onClick = { filter = f },
-                            label = { Text(f.label) }
+                            onClick = { filter = f }
                         )
                     }
                 }
                 Row {
-                    IconButton(onClick = {
-                        selectionMode = !selectionMode
-                        if (!selectionMode) selectedIds = emptySet()
-                    }) {
+                    IconButton(
+                        onClick = {
+                            selectionMode = !selectionMode
+                            if (!selectionMode) selectedIds = emptySet()
+                        },
+                        modifier = Modifier.size(34.dp)
+                    ) {
                         Icon(
                             if (selectionMode) Icons.Default.CheckBox else Icons.Default.CheckBoxOutlineBlank,
-                            contentDescription = "Zaznacz wiele"
+                            contentDescription = "Zaznacz wiele",
+                            modifier = Modifier.size(18.dp)
                         )
                     }
-                    IconButton(onClick = onClearExpired) {
-                        Icon(Icons.Default.CleaningServices, contentDescription = "Wyczyść wygasłe")
+                    IconButton(onClick = onClearExpired, modifier = Modifier.size(34.dp)) {
+                        Icon(Icons.Default.CleaningServices, contentDescription = "Wyczyść wygasłe", modifier = Modifier.size(18.dp))
                     }
                 }
             }
@@ -226,17 +233,20 @@ fun HistoryScreenContent(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Zaznaczono: ${selectedIds.size}", fontWeight = FontWeight.SemiBold)
+                        Text("Zaznaczono: ${selectedIds.size}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            TextButton(onClick = {
-                                selectedIds = if (selectedIds.size == filtered.size) emptySet()
-                                else filtered.map { it.localId }.toSet()
-                            }) {
-                                Text(if (selectedIds.size == filtered.size) "Odznacz" else "Wszystkie")
+                            TextButton(
+                                onClick = {
+                                    selectedIds = if (selectedIds.size == filtered.size) emptySet()
+                                    else filtered.map { it.localId }.toSet()
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text(if (selectedIds.size == filtered.size) "Odznacz" else "Wszystkie", style = MaterialTheme.typography.labelMedium)
                             }
                             Button(
                                 enabled = selectedIds.isNotEmpty(),
@@ -245,9 +255,11 @@ fun HistoryScreenContent(
                                     onCopyBatch(chosen, true)
                                     selectionMode = false
                                     selectedIds = emptySet()
-                                }
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.height(30.dp)
                             ) {
-                                Text("Kopiuj z hasłami")
+                                Text("Kopiuj z hasłami", style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
@@ -259,15 +271,15 @@ fun HistoryScreenContent(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
                     "Brak zapisanych plików w historii",
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         } else {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 items(filtered, key = { it.localId }) { item ->
                     val isExpired = item.isExpired || item.isDeleted || item.expiresAtMillis <= nowMillis || item.downloadCount >= item.downloadLimit
@@ -275,7 +287,7 @@ fun HistoryScreenContent(
                     val passwordRevealed = item.localId in revealedPasswordIds
 
                     Card(
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(
                             containerColor = if (isExpired) {
                                 MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
@@ -283,98 +295,81 @@ fun HistoryScreenContent(
                                 MaterialTheme.colorScheme.surface
                             }
                         ),
-                        elevation = CardDefaults.cardElevation(defaultElevation = if (isExpired) 0.dp else 2.dp),
+                        elevation = CardDefaults.cardElevation(defaultElevation = if (isExpired) 0.dp else 1.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            // Row 1: Title + tiny actions
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 if (selectionMode) {
                                     Checkbox(
                                         checked = isSelected,
                                         onCheckedChange = { checked ->
                                             selectedIds = if (checked) selectedIds + item.localId else selectedIds - item.localId
-                                        }
+                                        },
+                                        modifier = Modifier.size(32.dp)
                                     )
                                 }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        item.fileName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        "${FormatUtils.formatBytes(item.fileSize)} • ${item.hostUrl.removePrefix("https://")}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
+                                Text(
+                                    item.fileName,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(onClick = { onRefreshStatus(item) }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Default.Refresh, contentDescription = "Odśwież", modifier = Modifier.size(16.dp))
                                 }
-                                IconButton(onClick = { onRefreshStatus(item) }) {
-                                    Icon(Icons.Default.Refresh, contentDescription = "Odśwież status na serwerze")
-                                }
-                                IconButton(onClick = { manageTarget = item }) {
-                                    Icon(Icons.Default.MoreVert, contentDescription = "Zarządzaj")
+                                IconButton(onClick = { manageTarget = item }, modifier = Modifier.size(28.dp)) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = "Zarządzaj", modifier = Modifier.size(16.dp))
                                 }
                             }
 
-                            // Status badges
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                val remainingText = when {
-                                    item.isDeleted -> "Usunięto z serwera"
-                                    isExpired -> "Wygasło"
-                                    else -> "Pozostało: ${FormatUtils.formatRemainingMillis(item.expiresAtMillis, nowMillis)}"
-                                }
-                                Surface(
-                                    color = if (isExpired) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.secondaryContainer,
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    Text(
-                                        remainingText,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                                Surface(
-                                    color = MaterialTheme.colorScheme.surfaceVariant,
-                                    shape = RoundedCornerShape(8.dp)
-                                ) {
-                                    Text(
-                                        "Pobrania: ${item.downloadCount}/${item.downloadLimit}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                                    )
-                                }
-                                if (!item.password.isNullOrEmpty()) {
-                                    Surface(
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        shape = RoundedCornerShape(8.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(12.dp))
-                                            Text("Chronione hasłem", style = MaterialTheme.typography.labelSmall)
-                                        }
-                                    }
-                                }
+                            // Row 2: Single-line metadata & status
+                            val remainingText = when {
+                                item.isDeleted -> "Usunięto"
+                                isExpired -> "Wygasło"
+                                else -> FormatUtils.formatRemainingMillis(item.expiresAtMillis, nowMillis)
                             }
+                            Text(
+                                text = "${FormatUtils.formatBytes(item.fileSize)} • ${item.hostUrl.removePrefix("https://")} • $remainingText • ${item.downloadCount}/${item.downloadLimit} pobrań",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (isExpired) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
 
-                            // Password reveal row if password is set
+                            // Row 3: Password reveal (if set)
                             if (!item.password.isNullOrEmpty()) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Text(
-                                        text = if (passwordRevealed) "Hasło: ${item.password}" else "Hasło: ••••••••••",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clickable {
+                                                revealedPasswordIds = if (passwordRevealed) {
+                                                    revealedPasswordIds - item.localId
+                                                } else {
+                                                    revealedPasswordIds + item.localId
+                                                }
+                                            }
+                                    ) {
+                                        Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(13.dp), tint = MaterialTheme.colorScheme.primary)
+                                        Text(
+                                            text = if (passwordRevealed) item.password else "••••••••••",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
                                     Row {
                                         IconButton(
                                             onClick = {
@@ -384,49 +379,54 @@ fun HistoryScreenContent(
                                                     revealedPasswordIds + item.localId
                                                 }
                                             },
-                                            modifier = Modifier.size(32.dp)
+                                            modifier = Modifier.size(26.dp)
                                         ) {
                                             Icon(
                                                 if (passwordRevealed) Icons.Default.VisibilityOff else Icons.Default.Visibility,
                                                 contentDescription = "Pokaż hasło",
-                                                modifier = Modifier.size(18.dp)
+                                                modifier = Modifier.size(15.dp)
                                             )
                                         }
-                                        IconButton(
-                                            onClick = { onCopyPassword(item) },
-                                            modifier = Modifier.size(32.dp)
-                                        ) {
-                                            Icon(Icons.Default.Key, contentDescription = "Kopiuj hasło", modifier = Modifier.size(18.dp))
+                                        IconButton(onClick = { onCopyPassword(item) }, modifier = Modifier.size(26.dp)) {
+                                            Icon(Icons.Default.Key, contentDescription = "Kopiuj hasło", modifier = Modifier.size(15.dp))
                                         }
                                     }
                                 }
                             }
 
-                            // Quick copy action buttons
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            // Row 4: All quick copy & share buttons on ONE row
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 if (!item.password.isNullOrEmpty()) {
                                     Button(
                                         onClick = { onCopyLinkAndPassword(item) },
-                                        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                        modifier = Modifier.height(30.dp)
                                     ) {
-                                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(6.dp))
-                                        Text("Link + hasło", style = MaterialTheme.typography.labelMedium)
+                                        Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(13.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Link + hasło", style = MaterialTheme.typography.labelSmall)
                                     }
                                 }
                                 OutlinedButton(
                                     onClick = { onCopyLinkOnly(item) },
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(30.dp)
                                 ) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Kopiuj link", style = MaterialTheme.typography.labelMedium)
+                                    Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(13.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Link", style = MaterialTheme.typography.labelSmall)
                                 }
+                                Spacer(Modifier.weight(1f))
                                 OutlinedButton(
                                     onClick = { qrTarget = item },
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(30.dp)
                                 ) {
-                                    Icon(Icons.Default.QrCode2, contentDescription = "QR", modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.QrCode2, contentDescription = "QR", modifier = Modifier.size(15.dp))
                                 }
                                 OutlinedButton(
                                     onClick = {
@@ -436,9 +436,10 @@ fun HistoryScreenContent(
                                         }
                                         context.startActivity(Intent.createChooser(shareIntent, "Udostępnij link Send"))
                                     },
-                                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 6.dp)
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                    modifier = Modifier.height(30.dp)
                                 ) {
-                                    Icon(Icons.Default.Share, contentDescription = "Udostępnij", modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Default.Share, contentDescription = "Udostępnij", modifier = Modifier.size(15.dp))
                                 }
                             }
                         }
@@ -480,7 +481,7 @@ fun HistoryScreenContent(
                         editLimitTarget = item
                         manageTarget = null
                     }, modifier = Modifier.fillMaxWidth()) {
-                        Icon(Icons.Default.EditLimitPlaceholder, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Zmień limit pobrań na serwerze")
                     }
@@ -608,6 +609,3 @@ fun HistoryScreenContent(
         )
     }
 }
-
-private val Icons.Filled.EditLimitPlaceholder
-    get() = Icons.Default.Refresh

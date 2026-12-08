@@ -15,20 +15,22 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -38,9 +40,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -48,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -147,7 +150,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FFSendScaffold(
     currentTab: MainTab,
@@ -158,41 +160,77 @@ fun FFSendScaffold(
 ) {
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("FFSend", fontWeight = FontWeight.Bold) },
-                actions = {
-                    IconButton(onClick = onOpenObtainium) {
-                        Icon(Icons.Default.SystemUpdate, contentDescription = "Obtainium i aktualizacje")
+            Surface(color = MaterialTheme.colorScheme.surface) {
+                Column(modifier = Modifier.statusBarsPadding()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(46.dp)
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                "FFSend",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = when (currentTab) {
+                                    MainTab.UPLOAD -> "• Wyślij"
+                                    MainTab.HISTORY -> "• Skarbiec"
+                                    MainTab.DOWNLOAD -> "• Pobierz"
+                                    MainTab.INSTANCES -> "• Instancje"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenObtainium,
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.SystemUpdate,
+                                contentDescription = "Obtainium i aktualizacje",
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
                 }
-            )
+            }
         },
         snackbarHost = { SnackbarHost(snackbarHostState) },
         bottomBar = {
-            NavigationBar {
+            NavigationBar(modifier = Modifier.height(64.dp)) {
                 NavigationBarItem(
                     selected = currentTab == MainTab.UPLOAD,
                     onClick = { onSelectTab(MainTab.UPLOAD) },
-                    icon = { Icon(Icons.Default.CloudUpload, contentDescription = null) },
-                    label = { Text("Wyślij") }
+                    icon = { Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    label = { Text("Wyślij", style = MaterialTheme.typography.labelSmall) }
                 )
                 NavigationBarItem(
                     selected = currentTab == MainTab.HISTORY,
                     onClick = { onSelectTab(MainTab.HISTORY) },
-                    icon = { Icon(Icons.Default.History, contentDescription = null) },
-                    label = { Text("Historia") }
+                    icon = { Icon(Icons.Default.History, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    label = { Text("Historia", style = MaterialTheme.typography.labelSmall) }
                 )
                 NavigationBarItem(
                     selected = currentTab == MainTab.DOWNLOAD,
                     onClick = { onSelectTab(MainTab.DOWNLOAD) },
-                    icon = { Icon(Icons.Default.Download, contentDescription = null) },
-                    label = { Text("Pobierz") }
+                    icon = { Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    label = { Text("Pobierz", style = MaterialTheme.typography.labelSmall) }
                 )
                 NavigationBarItem(
                     selected = currentTab == MainTab.INSTANCES,
                     onClick = { onSelectTab(MainTab.INSTANCES) },
-                    icon = { Icon(Icons.Default.Dns, contentDescription = null) },
-                    label = { Text("Instancje") }
+                    icon = { Icon(Icons.Default.Dns, contentDescription = null, modifier = Modifier.size(20.dp)) },
+                    label = { Text("Instancje", style = MaterialTheme.typography.labelSmall) }
                 )
             }
         }
@@ -240,7 +278,7 @@ private fun ObtainiumDialog(
                         Text("Kopiuj URL")
                     }
                     OutlinedButton(onClick = onOpenReleases, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
                         Text("Wydania")
                     }

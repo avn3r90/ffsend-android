@@ -1,11 +1,15 @@
 package com.antigravity.ffsend.ui.screens
 
 import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,15 +23,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudUpload
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Dns
-import androidx.compose.material.icons.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCode2
@@ -40,11 +46,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -52,11 +55,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedCard
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -76,10 +78,12 @@ import androidx.compose.ui.unit.dp
 import com.antigravity.ffsend.data.local.AutoCopyMode
 import com.antigravity.ffsend.data.local.PublicInstancesSeed
 import com.antigravity.ffsend.data.local.SendInstanceEntity
+import com.antigravity.ffsend.data.local.UploadHistoryEntity
 import com.antigravity.ffsend.ui.MainViewModel
 import com.antigravity.ffsend.ui.UploadUiState
 import com.antigravity.ffsend.ui.components.QrDialog
 import com.antigravity.ffsend.util.FormatUtils
+import com.antigravity.ffsend.util.ResolvedUriInfo
 
 @Composable
 fun UploadScreen(
@@ -118,30 +122,30 @@ fun UploadScreen(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun UploadScreenContent(
     instances: List<SendInstanceEntity>,
     selectedHostUrl: String,
-    selectedFiles: List<com.antigravity.ffsend.util.ResolvedUriInfo>,
+    selectedFiles: List<ResolvedUriInfo>,
     uploadState: UploadUiState,
     autoCopyMode: AutoCopyMode,
     incognitoMode: Boolean,
     initialPassword: String = "",
     initialShowPassword: Boolean = false,
     onPickFiles: () -> Unit = {},
-    onRemoveFile: (android.net.Uri) -> Unit = {},
+    onRemoveFile: (Uri) -> Unit = {},
     onSelectHost: (String) -> Unit = {},
     onAutoCopyModeChange: (AutoCopyMode) -> Unit = {},
     onIncognitoChange: (Boolean) -> Unit = {},
     onStartUpload: (SendInstanceEntity, Long, Int, String?, String?, Boolean) -> Unit = { _, _, _, _, _, _ -> },
     onResetUploadState: () -> Unit = {},
     onCopyText: (String, String) -> Unit = { _, _ -> },
-    onCopyLinkOnly: (com.antigravity.ffsend.data.local.UploadHistoryEntity) -> Unit = {},
-    onCopyLinkAndPassword: (com.antigravity.ffsend.data.local.UploadHistoryEntity) -> Unit = {},
-    onCopyPasswordOnly: (com.antigravity.ffsend.data.local.UploadHistoryEntity) -> Unit = {},
-    onCopyFfsendCommand: (com.antigravity.ffsend.data.local.UploadHistoryEntity) -> Unit = {},
-    onCopyBatch: (List<com.antigravity.ffsend.data.local.UploadHistoryEntity>, Boolean) -> Unit = { _, _ -> }
+    onCopyLinkOnly: (UploadHistoryEntity) -> Unit = {},
+    onCopyLinkAndPassword: (UploadHistoryEntity) -> Unit = {},
+    onCopyPasswordOnly: (UploadHistoryEntity) -> Unit = {},
+    onCopyFfsendCommand: (UploadHistoryEntity) -> Unit = {},
+    onCopyBatch: (List<UploadHistoryEntity>, Boolean) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
 
@@ -160,6 +164,7 @@ fun UploadScreenContent(
     var password by remember { mutableStateOf(initialPassword) }
     var showPassword by remember { mutableStateOf(initialShowPassword) }
     var customName by remember { mutableStateOf("") }
+    var showCustomNameField by remember { mutableStateOf(false) }
     var forceZipArchive by remember { mutableStateOf(false) }
     var instanceMenuExpanded by remember { mutableStateOf(false) }
     var showCustomLimitsDialog by remember { mutableStateOf(false) }
@@ -176,52 +181,51 @@ fun UploadScreenContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 1. Success Card if just uploaded
+        // 1. Success Card
         if (uploadState is UploadUiState.Success) {
-            val entries = (uploadState as UploadUiState.Success).entries
+            val entries = uploadState.entries
             val hasAnyPassword = entries.any { !it.password.isNullOrEmpty() }
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer),
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
-                        Text(
-                            if (entries.size == 1) "Plik wysłany i zaszyfrowany!"
-                            else "Wysłano i zaszyfrowano ${entries.size} plików!",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Text(
+                                if (entries.size == 1) "Wysłano i zaszyfrowano!" else "Wysłano plików: ${entries.size}",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        TextButton(onClick = onResetUploadState, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)) {
+                            Text("Nowy", style = MaterialTheme.typography.labelMedium)
+                        }
                     }
 
                     entries.forEach { entry ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text("${entry.fileName} (${FormatUtils.formatBytes(entry.fileSize)})", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text(entry.shareUrl, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text("${entry.fileName} (${FormatUtils.formatBytes(entry.fileSize)})", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold)
+                            Text(entry.shareUrl, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             if (!entry.password.isNullOrEmpty()) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                    Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Text("Hasło: ${entry.password}", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                                }
+                                Text("Hasło: ${entry.password}", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                             }
                             if (entries.size > 1) {
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    OutlinedButton(onClick = { onCopyLinkOnly(entry) }) {
-                                        Text("Kopiuj link", style = MaterialTheme.typography.labelSmall)
-                                    }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    CompactPill(label = "Link", selected = false, onClick = { onCopyLinkOnly(entry) })
                                     if (!entry.password.isNullOrEmpty()) {
-                                        OutlinedButton(onClick = { onCopyLinkAndPassword(entry) }) {
-                                            Text("Link + hasło", style = MaterialTheme.typography.labelSmall)
-                                        }
+                                        CompactPill(label = "Link+Hasło", selected = true, onClick = { onCopyLinkAndPassword(entry) })
                                     }
-                                    OutlinedButton(onClick = { qrEntry = entry.shareUrl to entry.password }) {
-                                        Text("QR", style = MaterialTheme.typography.labelSmall)
-                                    }
+                                    CompactPill(label = "QR", selected = false, onClick = { qrEntry = entry.shareUrl to entry.password })
                                 }
                             }
                         }
@@ -229,183 +233,235 @@ fun UploadScreenContent(
 
                     if (entries.size == 1) {
                         val entry = entries.first()
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             if (!entry.password.isNullOrEmpty()) {
-                                Button(onClick = { onCopyLinkAndPassword(entry) }) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Kopiuj link + hasło")
+                                Button(
+                                    onClick = { onCopyLinkAndPassword(entry) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Link + hasło", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
-                            OutlinedButton(onClick = { onCopyLinkOnly(entry) }) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Sam link")
+                            OutlinedButton(
+                                onClick = { onCopyLinkOnly(entry) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Text("Sam link", style = MaterialTheme.typography.labelSmall)
                             }
                             if (!entry.password.isNullOrEmpty()) {
-                                OutlinedButton(onClick = { onCopyPasswordOnly(entry) }) {
-                                    Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("Hasło")
+                                OutlinedButton(
+                                    onClick = { onCopyPasswordOnly(entry) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.size(14.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("Hasło", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
-                            OutlinedButton(onClick = { qrEntry = entry.shareUrl to entry.password }) {
-                                Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("QR")
+                            OutlinedButton(
+                                onClick = { qrEntry = entry.shareUrl to entry.password },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Icon(Icons.Default.QrCode2, contentDescription = null, modifier = Modifier.size(16.dp))
                             }
-                            OutlinedButton(onClick = {
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, FormatUtils.formatShareText(entry.shareUrl, entry.password, entry.fileName))
-                                }
-                                context.startActivity(Intent.createChooser(shareIntent, "Udostępnij link Send"))
-                            }) {
-                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Udostępnij")
+                            OutlinedButton(
+                                onClick = {
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, FormatUtils.formatShareText(entry.shareUrl, entry.password, entry.fileName))
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Udostępnij link Send"))
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             }
-                            OutlinedButton(onClick = { onCopyFfsendCommand(entry) }) {
-                                Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("CLI")
+                            OutlinedButton(
+                                onClick = { onCopyFfsendCommand(entry) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Icon(Icons.Default.Terminal, contentDescription = null, modifier = Modifier.size(16.dp))
                             }
                         }
                     } else {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { onCopyBatch(entries, true) }) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (hasAnyPassword) "Kopiuj wszystkie (z hasłami)" else "Kopiuj wszystkie linki")
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Button(
+                                onClick = { onCopyBatch(entries, true) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (hasAnyPassword) "Kopiuj wszystkie (z hasłami)" else "Kopiuj wszystkie", style = MaterialTheme.typography.labelSmall)
                             }
                             if (hasAnyPassword) {
-                                OutlinedButton(onClick = { onCopyBatch(entries, false) }) {
-                                    Text("Same linki")
+                                OutlinedButton(
+                                    onClick = { onCopyBatch(entries, false) },
+                                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                    modifier = Modifier.height(32.dp)
+                                ) {
+                                    Text("Same linki", style = MaterialTheme.typography.labelSmall)
                                 }
                             }
-                            OutlinedButton(onClick = {
-                                val allText = entries.joinToString("\n\n") {
-                                    FormatUtils.formatShareText(it.shareUrl, it.password, it.fileName)
-                                }
-                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                                    type = "text/plain"
-                                    putExtra(Intent.EXTRA_TEXT, allText)
-                                }
-                                context.startActivity(Intent.createChooser(shareIntent, "Udostępnij linki Send"))
-                            }) {
-                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Udostępnij")
+                            OutlinedButton(
+                                onClick = {
+                                    val allText = entries.joinToString("\n\n") {
+                                        FormatUtils.formatShareText(it.shareUrl, it.password, it.fileName)
+                                    }
+                                    val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                        type = "text/plain"
+                                        putExtra(Intent.EXTRA_TEXT, allText)
+                                    }
+                                    context.startActivity(Intent.createChooser(shareIntent, "Udostępnij linki Send"))
+                                },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                modifier = Modifier.height(32.dp)
+                            ) {
+                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(14.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Udostępnij", style = MaterialTheme.typography.labelSmall)
                             }
                         }
                     }
-                    TextButton(onClick = onResetUploadState, modifier = Modifier.align(Alignment.End)) {
-                        Text("Wyślij kolejny")
+                }
+            }
+        }
+
+        // 2. Compact File Picker + Selected Files Box
+        if (selectedFiles.isEmpty()) {
+            OutlinedCard(
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = uploadState !is UploadUiState.Uploading) { onPickFiles() }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Icon(
+                        Icons.Default.CloudUpload,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(32.dp)
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Wybierz plik lub wiele plików", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text("Szyfrowanie E2E AES-128-GCM ECE", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    OutlinedButton(
+                        onClick = onPickFiles,
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Pliki", style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
-        }
-
-        // 2. File Picker Card
-        OutlinedCard(
-            shape = RoundedCornerShape(16.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable(enabled = uploadState !is UploadUiState.Uploading) { onPickFiles() }
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    Icons.Default.CloudUpload,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(44.dp)
-                )
-                Text(
-                    text = if (selectedFiles.isEmpty()) "Wybierz plik lub wiele plików" else "Wybrano plików: ${selectedFiles.size} (${FormatUtils.formatBytes(totalSelectedBytes)})",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                Text(
-                    text = "Pliki są szyfrowane lokalnie (AES-128-GCM ECE) przed wysłaniem",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedButton(
-                    onClick = onPickFiles,
-                    enabled = uploadState !is UploadUiState.Uploading
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(if (selectedFiles.isEmpty()) "Przeglądaj pliki" else "Zmień / dodaj pliki")
-                }
-            }
-        }
-
-        // Selected files list
-        if (selectedFiles.isNotEmpty()) {
+        } else {
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
                 shape = RoundedCornerShape(12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    selectedFiles.forEach { file ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(Icons.Default.InsertDriveFile, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(file.name, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
-                                Text("${FormatUtils.formatBytes(file.size)} • ${file.mimeType}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            }
-                            IconButton(onClick = { onRemoveFile(file.uri) }, modifier = Modifier.size(28.dp)) {
-                                Icon(Icons.Default.Close, contentDescription = "Usuń", modifier = Modifier.size(16.dp))
-                            }
-                        }
-                    }
-
+                Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(Icons.Default.Archive, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Column {
-                                Text("Spakuj do archiwum ZIP", style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.Medium)
-                                if (selectedFiles.size > 1) {
-                                    Text(
-                                        if (forceZipArchive) "Wszystkie pliki (${selectedFiles.size}) trafią do 1 archiwum ZIP"
-                                        else "Każdy z ${selectedFiles.size} plików zostanie wysłany osobno",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
-                            }
-                        }
-                        Switch(
-                            checked = forceZipArchive,
-                            onCheckedChange = { forceZipArchive = it }
+                        Text(
+                            "Pliki (${selectedFiles.size}) • ${FormatUtils.formatBytes(totalSelectedBytes)}",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
                         )
+                        OutlinedButton(
+                            onClick = onPickFiles,
+                            enabled = uploadState !is UploadUiState.Uploading,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("Zmień / dodaj", style = MaterialTheme.typography.labelSmall)
+                        }
                     }
 
-                    if (selectedFiles.size == 1 || forceZipArchive) {
+                    selectedFiles.forEach { file ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null, modifier = Modifier.size(15.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                file.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                FormatUtils.formatBytes(file.size),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            IconButton(onClick = { onRemoveFile(file.uri) }, modifier = Modifier.size(24.dp)) {
+                                Icon(Icons.Default.Close, contentDescription = "Usuń", modifier = Modifier.size(14.dp))
+                            }
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        CompactPill(
+                            label = if (forceZipArchive) "Archiwum ZIP: TAK" else "Spakuj w ZIP",
+                            selected = forceZipArchive,
+                            leadingIcon = Icons.Default.Archive,
+                            onClick = { forceZipArchive = !forceZipArchive }
+                        )
+                        if (selectedFiles.size == 1 || forceZipArchive) {
+                            CompactPill(
+                                label = if (showCustomNameField || customName.isNotEmpty()) "Nazwa ✓" else "Własna nazwa",
+                                selected = showCustomNameField || customName.isNotEmpty(),
+                                leadingIcon = Icons.Default.Edit,
+                                onClick = { showCustomNameField = !showCustomNameField }
+                            )
+                        }
+                        if (selectedFiles.size > 1) {
+                            Text(
+                                text = if (forceZipArchive) "1 link ZIP" else "${selectedFiles.size} osobne linki",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+
+                    if ((selectedFiles.size == 1 || forceZipArchive) && showCustomNameField) {
                         OutlinedTextField(
                             value = customName,
                             onValueChange = { customName = it },
-                            label = { Text(if (forceZipArchive) "Nazwa archiwum ZIP (opcjonalna)" else "Własna nazwa pliku (opcjonalna)") },
+                            label = { Text(if (forceZipArchive) "Nazwa archiwum ZIP" else "Własna nazwa pliku") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth()
                         )
@@ -414,31 +470,41 @@ fun UploadScreenContent(
             }
         }
 
-        // 3. Instance Selector
-        ExposedDropdownMenuBox(
-            expanded = instanceMenuExpanded,
-            onExpandedChange = { instanceMenuExpanded = !instanceMenuExpanded }
-        ) {
-            OutlinedTextField(
-                value = "${FormatUtils.countryFlag(activeInstance.country)} ${activeInstance.name}",
-                onValueChange = {},
-                readOnly = true,
-                label = { Text("Instancja Send") },
-                supportingText = {
-                    Text(
-                        "Limit: ${FormatUtils.formatBytes(activeInstance.maxFileSizeBytes)} • " +
-                            "Max czas: ${FormatUtils.formatDurationSeconds(activeInstance.maxExpireSeconds)} • " +
-                            "Max pobrań: ${activeInstance.maxDownloads}"
-                    )
-                },
-                leadingIcon = { Icon(Icons.Default.Dns, contentDescription = null) },
-                trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = instanceMenuExpanded) },
+        // 3. Compact Instance Selector
+        Column {
+            OutlinedCard(
+                shape = RoundedCornerShape(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .menuAnchor()
-            )
+                    .clickable { instanceMenuExpanded = true }
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Dns, contentDescription = null, modifier = Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Spacer(Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "${FormatUtils.countryFlag(activeInstance.country)} ${activeInstance.name}",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            "Max ${FormatUtils.formatBytes(activeInstance.maxFileSizeBytes)} • ${FormatUtils.formatDurationSeconds(activeInstance.maxExpireSeconds)} • ${activeInstance.maxDownloads} pobrań",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Icon(Icons.Default.ArrowDropDown, contentDescription = "Zmień instancję")
+                }
+            }
 
-            ExposedDropdownMenu(
+            DropdownMenu(
                 expanded = instanceMenuExpanded,
                 onDismissRequest = { instanceMenuExpanded = false }
             ) {
@@ -474,58 +540,72 @@ fun UploadScreenContent(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                    Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(18.dp))
                     Text(
-                        "Wybrane pliki przekraczają limit tej instancji (${FormatUtils.formatBytes(activeInstance.maxFileSizeBytes)}). Wybierz inną instancję (np. send.mni.li 8 GiB, send.cyberjake.xyz 10 GiB).",
-                        style = MaterialTheme.typography.bodySmall,
+                        "Przekroczono limit instancji (${FormatUtils.formatBytes(activeInstance.maxFileSizeBytes)}). Wybierz inną (np. send.mni.li 8 GiB).",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onErrorContainer
                     )
                 }
             }
         }
 
-        // 4. Expiry Time Chips
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        // 4. Compact Expiry Time Row (single horizontal row)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Ważność pliku (czas wygaśnięcia)", style = MaterialTheme.typography.labelLarge)
-                TextButton(onClick = { showCustomLimitsDialog = true }) {
-                    Text("Własny")
-                }
+                Text("Ważność pliku", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    "Własny",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable { showCustomLimitsDialog = true }
+                )
             }
             val expireOptions = remember(activeInstance, selectedExpirySeconds) {
                 (activeInstance.expireTimesList() + selectedExpirySeconds).distinct().sorted()
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 expireOptions.forEach { sec ->
-                    FilterChip(
+                    CompactPill(
+                        label = FormatUtils.formatDurationSeconds(sec),
                         selected = selectedExpirySeconds == sec,
-                        onClick = { selectedExpirySeconds = sec },
-                        label = { Text(FormatUtils.formatDurationSeconds(sec)) }
+                        onClick = { selectedExpirySeconds = sec }
                     )
                 }
             }
         }
 
-        // 5. Download Limit Chips
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("Limit pobrań", style = MaterialTheme.typography.labelLarge)
+        // 5. Compact Download Limit Row (single horizontal row)
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Limit pobrań", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold)
             val dlOptions = remember(activeInstance, selectedDownloads) {
                 (activeInstance.downloadCountsList() + selectedDownloads).distinct().sorted()
             }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 dlOptions.forEach { count ->
-                    FilterChip(
+                    CompactPill(
+                        label = "$count",
                         selected = selectedDownloads == count,
-                        onClick = { selectedDownloads = count },
-                        label = { Text("$count") }
+                        onClick = { selectedDownloads = count }
                     )
                 }
             }
@@ -535,23 +615,24 @@ fun UploadScreenContent(
         OutlinedTextField(
             value = password,
             onValueChange = { password = it },
-            label = { Text("Hasło do pliku (opcjonalne)") },
-            placeholder = { Text("Zostaw puste lub wygeneruj losowe") },
+            label = { Text("Hasło (opcjonalne)") },
+            placeholder = { Text("Puste lub wygeneruj losowe") },
             singleLine = true,
-            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
+            leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null, modifier = Modifier.size(18.dp)) },
             visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
             trailingIcon = {
                 Row {
                     IconButton(onClick = {
                         password = FormatUtils.generatePassword(16)
                         showPassword = true
-                    }) {
-                        Icon(Icons.Default.Casino, contentDescription = "Wygeneruj hasło")
+                    }, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.Casino, contentDescription = "Wygeneruj hasło", modifier = Modifier.size(18.dp))
                     }
-                    IconButton(onClick = { showPassword = !showPassword }) {
+                    IconButton(onClick = { showPassword = !showPassword }, modifier = Modifier.size(36.dp)) {
                         Icon(
                             if (showPassword) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                            contentDescription = "Pokaż/ukryj hasło"
+                            contentDescription = "Pokaż/ukryj hasło",
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
@@ -559,42 +640,34 @@ fun UploadScreenContent(
             modifier = Modifier.fillMaxWidth()
         )
 
-        // 7. Auto-Copy & Incognito Options
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)),
-            shape = RoundedCornerShape(12.dp),
-            modifier = Modifier.fillMaxWidth()
+        // 7. Compact Auto-Copy + Incognito single row
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Po wysłaniu kopiuj automatycznie:", style = MaterialTheme.typography.labelMedium)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AutoCopyMode.entries.forEach { mode ->
-                        FilterChip(
-                            selected = autoCopyMode == mode,
-                            onClick = { onAutoCopyModeChange(mode) },
-                            label = { Text(mode.label) }
-                        )
-                    }
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text("Tryb incognito", style = MaterialTheme.typography.bodyMedium)
-                        Text("Nie zapisuj linku ani hasła w lokalnej historii", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Switch(checked = incognitoMode, onCheckedChange = onIncognitoChange)
-                }
+            Text("Kopiuj:", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            AutoCopyMode.entries.forEach { mode ->
+                CompactPill(
+                    label = mode.label,
+                    selected = autoCopyMode == mode,
+                    onClick = { onAutoCopyModeChange(mode) }
+                )
             }
+            CompactPill(
+                label = if (incognitoMode) "Incognito: ON" else "Incognito",
+                selected = incognitoMode,
+                onClick = { onIncognitoChange(!incognitoMode) }
+            )
         }
 
-        // 8. Progress / Error / Upload Button
+        // 8. Progress / Error / Primary Action Button
         when (val st = uploadState) {
             is UploadUiState.Preparing -> {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                Text("Szyfrowanie i przygotowywanie archiwum...", style = MaterialTheme.typography.bodySmall)
+                Text("Szyfrowanie i przygotowywanie...", style = MaterialTheme.typography.labelSmall)
             }
             is UploadUiState.Uploading -> {
                 val progress = if (st.totalBytes > 0) (st.sentBytes.toFloat() / st.totalBytes.toFloat()).coerceIn(0f, 1f) else 0f
@@ -602,12 +675,12 @@ fun UploadScreenContent(
                 val counterPrefix = if (st.totalFiles > 1) "[${st.currentIndex}/${st.totalFiles}] " else ""
                 Text(
                     "${counterPrefix}Wysyłanie ${st.fileName}: ${(progress * 100).toInt()}% (${FormatUtils.formatBytes(st.sentBytes)} / ${FormatUtils.formatBytes(st.totalBytes)})",
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.labelSmall
                 )
             }
             is UploadUiState.Error -> {
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)) {
-                    Text(st.message, color = MaterialTheme.colorScheme.onErrorContainer, modifier = Modifier.padding(12.dp))
+                    Text(st.message, color = MaterialTheme.colorScheme.onErrorContainer, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(10.dp))
                 }
             }
             else -> {}
@@ -627,14 +700,13 @@ fun UploadScreenContent(
             enabled = selectedFiles.isNotEmpty() && !exceedsLimit && uploadState !is UploadUiState.Uploading && uploadState !is UploadUiState.Preparing,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(52.dp),
-            shape = RoundedCornerShape(14.dp)
+                .height(46.dp),
+            shape = RoundedCornerShape(12.dp)
         ) {
-            Icon(Icons.Default.CloudUpload, contentDescription = null)
+            Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Zaszyfruj i wyślij", style = MaterialTheme.typography.titleMedium)
+            Text("Zaszyfruj i wyślij", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
         }
-        Spacer(Modifier.height(16.dp))
     }
 
     if (showCustomLimitsDialog) {
@@ -687,5 +759,45 @@ fun UploadScreenContent(
             onCopyLinkAndPassword = { onCopyText("Link i Hasło", FormatUtils.formatShareText(url, pwd)) },
             onDismiss = { qrEntry = null }
         )
+    }
+}
+
+@Composable
+fun CompactPill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surface,
+        border = BorderStroke(
+            width = 1.dp,
+            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+        ),
+        modifier = Modifier.height(30.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            if (leadingIcon != null) {
+                Icon(
+                    leadingIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+            )
+        }
     }
 }
