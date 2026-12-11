@@ -91,9 +91,9 @@ import java.util.Date
 import java.util.Locale
 
 object AppLinks {
-    const val REPO_URL = "http://git.ez/fi9o/ffsend-android"
+    const val REPO_URL = "https://github.com/avn3r90/ffsend-android"
     const val OBTAINIUM_DEEP_LINK =
-        "obtainium://app/%7B%22id%22%3A%22com.antigravity.ffsend%22%2C%22url%22%3A%22http%3A%2F%2Fgit.ez%2Ffi9o%2Fffsend-android%22%2C%22author%22%3A%22fi9o%22%2C%22name%22%3A%22FFSend%22%7D"
+        "obtainium://app/%7B%22id%22%3A%22com.antigravity.ffsend%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Favn3r90%2Fffsend-android%22%2C%22author%22%3A%22avn3r90%22%2C%22name%22%3A%22FFSend%22%7D"
 
     fun openDefaultLinksSettings(context: Context) {
         val pkgUri = Uri.parse("package:${context.packageName}")
@@ -622,7 +622,7 @@ private fun AppUpdateAndObtainiumDialog(
                 }
 
                 HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
-                Text("Obtainium (git.ez)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                Text("Obtainium (GitHub)", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     OutlinedButton(onClick = onAddToObtainium, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.SystemUpdate, contentDescription = null, modifier = Modifier.size(15.dp))
@@ -632,7 +632,7 @@ private fun AppUpdateAndObtainiumDialog(
                     OutlinedButton(onClick = onCopyRepoUrl, modifier = Modifier.weight(1f)) {
                         Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text("Kopiuj git.ez", style = MaterialTheme.typography.labelSmall)
+                        Text("Kopiuj GitHub", style = MaterialTheme.typography.labelSmall)
                     }
                 }
             }

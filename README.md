@@ -6,11 +6,11 @@ Natywny klient protokołu **Send / ffsend** (`timvisee/ffsend`) na system Androi
 
 ## Pobieranie i aktualizacje (Obtainium)
 
-Najnowszą wersję APK możesz pobrać z [Wydania / Releases](http://git.ez/fi9o/ffsend-android/releases) albo dodać aplikację **jednym kliknięciem do Obtainium**:
+Najnowszą wersję APK możesz pobrać z [Wydania / Releases](https://github.com/avn3r90/ffsend-android/releases) albo dodać aplikację **jednym kliknięciem do Obtainium**:
 
-[![Add to Obtainium](https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.antigravity.ffsend%22%2C%22url%22%3A%22http%3A%2F%2Fgit.ez%2Ffi9o%2Fffsend-android%22%2C%22author%22%3A%22fi9o%22%2C%22name%22%3A%22FFSend%22%7D)
+[![Add to Obtainium](https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png)](https://apps.obtainium.imranr.dev/redirect?r=obtainium://app/%7B%22id%22%3A%22com.antigravity.ffsend%22%2C%22url%22%3A%22https%3A%2F%2Fgithub.com%2Favn3r90%2Fffsend-android%22%2C%22author%22%3A%22avn3r90%22%2C%22name%22%3A%22FFSend%22%7D)
 
-> Link bezpośredni dla sieci lokalnej: `obtainium://add/http://git.ez/fi9o/ffsend-android` (lub przycisk **Aktualizacje / Obtainium** w górnym pasku samej aplikacji).
+> Link bezpośredni: `obtainium://add/https://github.com/avn3r90/ffsend-android` (lub przycisk **Aktualizacje / Obtainium** w górnym pasku samej aplikacji).
 
 ---
 
