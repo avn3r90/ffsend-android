@@ -9,6 +9,14 @@
         android:name="android.permission.WRITE_EXTERNAL_STORAGE"
         android:maxSdkVersion="28" />
 
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
+    </queries>
+
     <application
         android:name=".FFSendApp"
         android:allowBackup="false"
@@ -41,7 +49,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Single File Share (any MIME type) -->
+            <!-- Single File or Text Link Share -->
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -55,13 +63,41 @@
                 <data android:mimeType="*/*" />
             </intent-filter>
 
-            <!-- Open Send Download URLs directly -->
+            <!-- Selected Text Context Action for ANY Send instance -->
+            <intent-filter android:label="Pobierz w FFSend">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+
+            <!-- Direct Send Download Links for all 20 public Send instances -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="https" android:pathPrefix="/download/" />
-                <data android:scheme="http" android:pathPrefix="/download/" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:pathPrefix="/download/" />
+                <data android:host="send.vis.ee" />
+                <data android:host="send.mni.li" />
+                <data android:host="send.monks.tools" />
+                <data android:host="send.artemislena.eu" />
+                <data android:host="fileupload.ggc-project.de" />
+                <data android:host="drop.chapril.org" />
+                <data android:host="send.jeugdhulp.be" />
+                <data android:host="send.cyberjake.xyz" />
+                <data android:host="send.adminforge.de" />
+                <data android:host="send.turingpoint.de" />
+                <data android:host="send.aslaets.be" />
+                <data android:host="send.codespace.cz" />
+                <data android:host="upload.nolog.cz" />
+                <data android:host="dropnito.online" />
+                <data android:host="securasend.com" />
+                <data android:host="send.aurorabilisim.com" />
+                <data android:host="send.canine.tools" />
+                <data android:host="send.skylerszijjarto.com" />
+                <data android:host="send.hostnetwork.xyz" />
+                <data android:host="send.blablalinux.be" />
             </intent-filter>
 
         </activity>

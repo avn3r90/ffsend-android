@@ -51,6 +51,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.antigravity.ffsend.AppLinks
+import com.antigravity.ffsend.api.SendUrlParser
 import com.antigravity.ffsend.ui.DownloadUiState
 import com.antigravity.ffsend.ui.MainViewModel
 import com.antigravity.ffsend.util.FormatUtils
@@ -87,12 +89,15 @@ fun DownloadScreen(viewModel: MainViewModel) {
                         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         val clipText = cm.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
                         if (clipText.isNotBlank()) {
-                            // Extract URL if user copied "Link: https://...\nHasło: ..."
-                            val urlLine = Regex("""https?://\S+""").find(clipText)?.value ?: clipText.trim()
-                            viewModel.setDownloadUrlInput(urlLine)
-                            val pwdMatch = Regex("""Hasło:\s*(\S+)""").find(clipText)?.groupValues?.getOrNull(1)
-                            if (!pwdMatch.isNullOrEmpty()) {
-                                viewModel.setDownloadPasswordInput(pwdMatch)
+                            val extracted = SendUrlParser.extractLinkAndPassword(clipText)
+                            if (extracted != null) {
+                                viewModel.setDownloadUrlInput(extracted.url)
+                                if (!extracted.password.isNullOrEmpty()) {
+                                    viewModel.setDownloadPasswordInput(extracted.password)
+                                }
+                            } else {
+                                val urlLine = Regex("""https?://\S+""").find(clipText)?.value ?: clipText.trim()
+                                viewModel.setDownloadUrlInput(urlLine)
                             }
                         }
                     }) {
@@ -238,6 +243,15 @@ fun DownloadScreen(viewModel: MainViewModel) {
             }
             DownloadUiState.Idle -> {}
         }
-        Spacer(Modifier.height(16.dp))
+
+        OutlinedButton(
+            onClick = { AppLinks.openDefaultLinksSettings(context) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(Modifier.width(6.dp))
+            Text("Ustaw FFSend jako domyślną dla linków Send", style = MaterialTheme.typography.labelMedium)
+        }
+        Spacer(Modifier.height(12.dp))
     }
 }

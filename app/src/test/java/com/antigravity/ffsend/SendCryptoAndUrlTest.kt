@@ -150,6 +150,21 @@ class SendCryptoAndUrlTest {
     }
 
     @Test
+    fun extractLinkAndPasswordFromMixedShareText() {
+        val text = """
+            Plik: dokument.pdf
+            Link: https://custom.send.example.org/download/a1b2c3d4e5f6/#AbCdEfGhIjKlMnOpQrStUg
+            Hasło: TajneHaslo!99
+        """.trimIndent()
+        val extracted = SendUrlParser.extractLinkAndPassword(text)
+        assertTrue(extracted != null)
+        assertEquals("https://custom.send.example.org/download/a1b2c3d4e5f6/#AbCdEfGhIjKlMnOpQrStUg", extracted!!.url)
+        assertEquals("TajneHaslo!99", extracted.password)
+        assertTrue(SendUrlParser.isSendDownloadUrl(extracted.url))
+        assertTrue(!SendUrlParser.isSendDownloadUrl("https://send.vis.ee/"))
+    }
+
+    @Test
     fun sendInstancesMarkdownParserExtractsRows() {
         val sample = """
             <img alt="" src="..."> https://send.vis.ee | 2.5GiB | 3 days | 10 | [maintainer](...) | Netherlands 🇳🇱 | v3 | up

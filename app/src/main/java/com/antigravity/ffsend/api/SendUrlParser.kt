@@ -115,4 +115,25 @@ object SendUrlParser {
         }
         return "$wsScheme://${httpUrl.host}$portPart/api/ws"
     }
+
+    data class ExtractedShareText(
+        val url: String,
+        val password: String?
+    )
+
+    private val EXTRACT_SEND_URL_REGEX = Regex("""https?://[^\s<>"']+/download/[A-Za-z0-9_=-]{6,}(?:/?(?:#[A-Za-z0-9_+/=-]+)?)?""")
+    private val EXTRACT_PASSWORD_REGEX = Regex("""(?:Hasło|Password)\s*:\s*([^\s\r\n]+)""", RegexOption.IGNORE_CASE)
+
+    fun isSendDownloadUrl(rawUrl: String?): Boolean {
+        if (rawUrl.isNullOrBlank()) return false
+        return runCatching { parse(rawUrl) }.isSuccess
+    }
+
+    fun extractLinkAndPassword(rawText: String): ExtractedShareText? {
+        val urlMatch = EXTRACT_SEND_URL_REGEX.find(rawText) ?: return null
+        val url = urlMatch.value.trimEnd('.', ',', ';', ')', ']')
+        if (!isSendDownloadUrl(url)) return null
+        val pwd = EXTRACT_PASSWORD_REGEX.find(rawText)?.groupValues?.getOrNull(1)?.trim()
+        return ExtractedShareText(url = url, password = pwd)
+    }
 }

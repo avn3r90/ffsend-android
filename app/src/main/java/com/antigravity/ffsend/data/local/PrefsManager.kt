@@ -40,6 +40,10 @@ class PrefsManager(context: Context) {
         get() = prefs.getString(KEY_LAST_NOTIFIED_VERSION, null)
         set(value) = prefs.edit().putString(KEY_LAST_NOTIFIED_VERSION, value).apply()
 
+    var lastSeenChangelogVersion: String?
+        get() = prefs.getString(KEY_LAST_SEEN_CHANGELOG, null)
+        set(value) = prefs.edit().putString(KEY_LAST_SEEN_CHANGELOG, value).apply()
+
     companion object {
         private const val KEY_DEFAULT_HOST = "default_host"
         private const val KEY_AUTO_COPY_MODE = "auto_copy_mode"
@@ -47,5 +51,6 @@ class PrefsManager(context: Context) {
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_millis"
         private const val KEY_SKIPPED_UPDATE_VERSION = "skipped_update_version"
         private const val KEY_LAST_NOTIFIED_VERSION = "last_notified_update_version"
+        private const val KEY_LAST_SEEN_CHANGELOG = "last_seen_changelog_version"
     }
 }

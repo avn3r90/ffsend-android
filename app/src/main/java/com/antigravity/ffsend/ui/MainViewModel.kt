@@ -141,6 +141,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _lastUpdateCheckMillis = MutableStateFlow(prefs.lastUpdateCheckMillis)
     val lastUpdateCheckMillis: StateFlow<Long> = _lastUpdateCheckMillis.asStateFlow()
 
+    private val _showChangelogDialog = MutableStateFlow(prefs.lastSeenChangelogVersion != BuildConfig.VERSION_NAME)
+    val showChangelogDialog: StateFlow<Boolean> = _showChangelogDialog.asStateFlow()
+
+    private val _showIncomingPasswordPrompt = MutableStateFlow(false)
+    val showIncomingPasswordPrompt: StateFlow<Boolean> = _showIncomingPasswordPrompt.asStateFlow()
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             instanceDao.insertAllIgnore(PublicInstancesSeed.instances)
@@ -187,10 +193,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (uri != null) {
                     setSelectedUris(listOf(uri))
                     _currentTab.value = MainTab.UPLOAD
-                } else if (!sharedText.isNullOrBlank() && sharedText.contains("/download/")) {
-                    _downloadUrlInput.value = sharedText.trim()
-                    _currentTab.value = MainTab.DOWNLOAD
-                    inspectDownloadLink()
+                } else if (!sharedText.isNullOrBlank()) {
+                    openExtractedShareText(sharedText)
                 }
             }
             Intent.ACTION_SEND_MULTIPLE -> {
@@ -200,14 +204,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _currentTab.value = MainTab.UPLOAD
                 }
             }
-            Intent.ACTION_VIEW -> {
-                val dataStr = intent.dataString
-                if (!dataStr.isNullOrBlank() && dataStr.contains("/download/")) {
-                    _downloadUrlInput.value = dataStr
-                    _currentTab.value = MainTab.DOWNLOAD
-                    inspectDownloadLink()
+            Intent.ACTION_PROCESS_TEXT -> {
+                val selectedText = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
+                if (!selectedText.isNullOrBlank()) {
+                    openExtractedShareText(selectedText)
                 }
             }
+            Intent.ACTION_VIEW -> {
+                val dataStr = intent.dataString
+                if (SendUrlParser.isSendDownloadUrl(dataStr)) {
+                    _downloadUrlInput.value = dataStr!!
+                    _downloadPasswordInput.value = ""
+                    _currentTab.value = MainTab.DOWNLOAD
+                    inspectDownloadLink(promptPasswordDialog = true)
+                } else if (!dataStr.isNullOrBlank() && (dataStr.startsWith("https://") || dataStr.startsWith("http://"))) {
+                    openInExternalBrowser(dataStr)
+                }
+            }
+        }
+    }
+
+    private fun openExtractedShareText(rawText: String) {
+        val extracted = SendUrlParser.extractLinkAndPassword(rawText)
+        if (extracted != null) {
+            _downloadUrlInput.value = extracted.url
+            _downloadPasswordInput.value = extracted.password.orEmpty()
+            _currentTab.value = MainTab.DOWNLOAD
+            inspectDownloadLink(promptPasswordDialog = true)
+        } else {
+            emitToast("Nie znaleziono prawidłowego linku Send (/download/...) w tekście")
+        }
+    }
+
+    private fun openInExternalBrowser(url: String) {
+        val targetIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        val pm = app.packageManager
+        val candidates = pm.queryIntentActivities(targetIntent, 0)
+            .filter { it.activityInfo.packageName != app.packageName }
+        val firstExternal = candidates.firstOrNull()
+        if (firstExternal != null) {
+            val browserIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                setClassName(firstExternal.activityInfo.packageName, firstExternal.activityInfo.name)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            runCatching { app.startActivity(browserIntent) }
+        } else {
+            emitToast("Otwórz link w przeglądarce: $url")
         }
     }
 
@@ -537,7 +579,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _downloadPasswordInput.value = password
     }
 
-    fun inspectDownloadLink() {
+    fun inspectDownloadLink(promptPasswordDialog: Boolean = false) {
         val url = _downloadUrlInput.value.trim()
         if (url.isBlank()) {
             emitToast("Wklej link Send")
@@ -555,14 +597,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         message = "Ten plik jest chroniony hasłem. Wpisz hasło i spróbuj ponownie.",
                         needsPassword = true
                     )
+                    if (promptPasswordDialog) {
+                        _showIncomingPasswordPrompt.value = true
+                    }
                 } else {
                     _downloadState.value = DownloadUiState.Inspected(res)
+                    _showIncomingPasswordPrompt.value = false
                 }
             } catch (e: Exception) {
                 val needsPwd = e.message?.contains("hasł", ignoreCase = true) == true
                 _downloadState.value = DownloadUiState.Error(e.message ?: "Błąd sprawdzania linku", needsPwd)
+                if (promptPasswordDialog && needsPwd) {
+                    _showIncomingPasswordPrompt.value = true
+                }
             }
         }
+    }
+
+    fun dismissIncomingPasswordPrompt() {
+        _showIncomingPasswordPrompt.value = false
     }
 
     fun startDownload() {
@@ -593,6 +646,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 )
                 val target = savedTarget
+                _showIncomingPasswordPrompt.value = false
                 _downloadState.value = DownloadUiState.Completed(
                     fileName = target?.displayName ?: inspected.metadata?.name ?: "plik",
                     savedPath = target?.filePath ?: "Download/FFSend",
@@ -796,6 +850,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun emitToast(msg: String) {
         _toastEvents.tryEmit(msg)
+    }
+
+    // --- One-time Changelog Dialog ---
+
+    fun openChangelogDialog() {
+        _showChangelogDialog.value = true
+    }
+
+    fun dismissChangelogDialog() {
+        prefs.lastSeenChangelogVersion = BuildConfig.VERSION_NAME
+        _showChangelogDialog.value = false
     }
 
     // --- In-App GitHub Updater ---
